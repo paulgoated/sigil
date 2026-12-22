@@ -200,6 +200,8 @@ pub enum Action {
     CreatePlaylistFrom(String, Vec<usize>),
     ExportPlaylists,
     ImportPlaylists,
+    /// A CSV playlist exported from Spotify or another app.
+    ImportCsv,
 }
 
 pub struct SigilApp {
@@ -843,11 +845,11 @@ impl SigilApp {
                             self.intern_hit(hit);
                         }
                         let n = keys.len();
-                        let id = self.store.new_playlist(imported.name.clone(), keys, Some(url));
+                        let id = self.store.new_playlist(imported.name.clone(), keys, (!url.is_empty()).then_some(url));
                         self.save();
                         self.modal = None;
                         self.navigate(Page::Playlist(id));
-                        self.toast(format!("Imported {n} songs into \u{201C}{}\u{201D}", imported.name), ctx);
+                        self.toast(imported.note.unwrap_or_else(|| format!("Imported {n} songs into \u{201C}{}\u{201D}", imported.name)), ctx);
                     }
                     Err(e) => {
                         if let Some(Modal::Import { busy, error, .. }) = &mut self.modal {
@@ -1682,6 +1684,13 @@ impl SigilApp {
                         Ok(()) => self.toast(format!("Exported {} playlists", self.store.playlists.len()), ctx),
                         Err(e) => self.toast(format!("Export failed: {e}"), ctx),
                     }
+                }
+                Action::ImportCsv => {
+                    let Some(path) = rfd::FileDialog::new().add_filter("CSV", &["csv"]).pick_file() else { continue };
+                    let name = path.file_stem().map(|s| s.to_string_lossy().replace('_', " ")).unwrap_or_default();
+                    let result = std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| online::import_csv(&name, &t));
+                    let _ = self.jobs_tx.send(Job::Import { url: String::new(), result });
+                    ctx.request_repaint();
                 }
                 Action::ImportPlaylists => {
                     let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() else { continue };

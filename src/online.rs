@@ -152,6 +152,8 @@ fn sc_entry(e: &Value) -> Option<Hit> {
 pub struct Imported {
     pub name: String,
     pub hits: Vec<Hit>,
+    /// Something the user should know, such as songs the service left out.
+    pub note: Option<String>,
 }
 
 /// Imports a playlist or album link: YouTube / YouTube Music, SoundCloud, Spotify, Deezer or Apple Music.
@@ -177,7 +179,7 @@ pub fn import(url: &str) -> Result<Imported, String> {
     if hits.is_empty() {
         return Err("The playlist is empty or private.".into());
     }
-    Ok(Imported { name, hits })
+    Ok(Imported { name, hits, note: None })
 }
 
 fn yt_entry(e: &Value) -> Option<Hit> {
@@ -203,6 +205,9 @@ fn yt_entry(e: &Value) -> Option<Hit> {
         },
     ))
 }
+
+/// Spotify's public page lists only this many songs of a playlist.
+const SPOTIFY_PAGE: usize = 100;
 
 /// Spotify has no audio here: songs are matched on YouTube Music by name when played.
 fn import_spotify(url: &str) -> Result<Imported, String> {
@@ -249,7 +254,68 @@ fn import_spotify(url: &str) -> Result<Imported, String> {
             Some(Hit { key: PathBuf::from(format!("sp:{uid}")), meta })
         })
         .collect();
-    Ok(Imported { name, hits })
+    let note = (kind == "playlist" && list.len() == SPOTIFY_PAGE)
+        .then(|| "Spotify links only share the first 100 songs. For all of them, export the playlist as CSV and open that file.".to_string());
+    Ok(Imported { name, hits, note })
+}
+
+/// Reads a CSV playlist export (Spotify or another app) by its column names.
+pub fn import_csv(name: &str, text: &str) -> Result<Imported, String> {
+    let rows = csv_rows(text.trim_start_matches('\u{feff}'));
+    let head: Vec<String> = rows.first().map(|r| r.iter().map(|c| c.trim().to_lowercase()).collect()).unwrap_or_default();
+    let col = |names: &[&str]| head.iter().position(|h| names.contains(&h.as_str()));
+    let title = col(&["track name", "title", "song", "song name", "name"]);
+    let artist = col(&["artist name(s)", "artist name", "artist names", "artist", "artists"]);
+    let (Some(title), Some(artist)) = (title, artist) else {
+        return Err("That CSV file has no title and artist columns.".into());
+    };
+    let album = col(&["album name", "album"]);
+    let millis = col(&["track duration (ms)", "duration (ms)"]);
+    let cell = |r: &Vec<String>, i: Option<usize>| i.and_then(|i| r.get(i)).map(|c| c.trim().to_string()).unwrap_or_default();
+    let hits: Vec<Hit> = rows
+        .iter()
+        .skip(1)
+        .filter_map(|r| {
+            let t = cell(r, Some(title));
+            if t.is_empty() {
+                return None;
+            }
+            let a = cell(r, Some(artist)).replace(';', ", ");
+            let secs = cell(r, millis).parse::<f32>().ok().map(|ms| ms / 1000.0);
+            Some(by_name(format!("csv:{a}:{t}"), t, a, cell(r, album), secs, None))
+        })
+        .collect();
+    if hits.is_empty() {
+        return Err("That CSV file has no songs in it.".into());
+    }
+    Ok(Imported { name: name.to_string(), hits, note: None })
+}
+
+/// Splits CSV text; quoted fields may hold commas, line breaks and doubled quotes.
+fn csv_rows(text: &str) -> Vec<Vec<String>> {
+    let (mut rows, mut row, mut field, mut quoted) = (Vec::new(), Vec::new(), String::new(), false);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                field.push('"');
+                chars.next();
+            }
+            '"' if quoted || field.is_empty() => quoted = !quoted,
+            _ if quoted => field.push(c),
+            ',' => row.push(std::mem::take(&mut field)),
+            '\n' => {
+                row.push(std::mem::take(&mut field));
+                rows.push(std::mem::take(&mut row));
+            }
+            '\r' => {}
+            _ => field.push(c),
+        }
+    }
+    row.push(field);
+    rows.push(row);
+    rows.retain(|r: &Vec<String>| r.iter().any(|c| !c.trim().is_empty()));
+    rows
 }
 
 /// A song found by name elsewhere, played from YouTube Music.
@@ -307,14 +373,14 @@ fn import_deezer(url: &str) -> Result<Imported, String> {
             ));
         }
         index += list.len();
-        if list.is_empty() || page["next"].is_null() || index >= 2000 {
+        if list.is_empty() || page["next"].is_null() || index >= 5000 {
             break;
         }
     }
     if hits.is_empty() {
         return Err("The playlist is empty or private.".into());
     }
-    Ok(Imported { name, hits })
+    Ok(Imported { name, hits, note: None })
 }
 
 /// Apple Music playlists and albums, read from the public web page.
@@ -351,7 +417,7 @@ fn import_apple(url: &str) -> Result<Imported, String> {
     if hits.is_empty() {
         return Err("No songs found on that Apple Music page.".into());
     }
-    Ok(Imported { name, hits })
+    Ok(Imported { name, hits, note: None })
 }
 
 /// Turns `search:<text>` into a YouTube Music watch URL (first song result).
@@ -367,7 +433,29 @@ pub fn resolve(url: &str) -> Result<String, String> {
 }
 
 #[cfg(test)]
+mod tests {
+    #[test]
+    fn csv_exports() {
+        let csv = "\u{feff}\"Track URI\",\"Track Name\",\"Artist Name(s)\",\"Track Duration (ms)\"\r\n\"u\",\"Hello, \"\"World\"\"\",\"One;Two\",\"201500\"\r\n\"v\",\"Second\",\"Three\",\"\"\r\n";
+        let r = super::import_csv("List", csv).unwrap();
+        assert_eq!(r.hits.len(), 2);
+        let m = &r.hits[0].meta;
+        assert_eq!((m.title.as_str(), m.artist.as_str(), m.duration), ("Hello, \"World\"", "One, Two", Some(201.5)));
+        assert_eq!(r.hits[1].meta.duration, None);
+        assert!(super::import_csv("List", "just some text\n").is_err());
+    }
+}
+
+#[cfg(test)]
 mod net_tests {
+    #[test]
+    #[ignore = "network"]
+    fn spotify_page_limit() {
+        let r = super::import("https://open.spotify.com/playlist/37i9dQZF1DX5Ejj0EkURtP").unwrap();
+        println!("{} songs, note: {:?}", r.hits.len(), r.note);
+        assert!(r.hits.len() == super::SPOTIFY_PAGE && r.note.is_some());
+    }
+
     #[test]
     #[ignore = "network"]
     fn imports() {

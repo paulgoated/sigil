@@ -240,11 +240,11 @@ impl SigilApp {
     pub fn toast_ui(&mut self, ui: &mut Ui, center: Rect) {
         let Some((msg, at)) = &self.toast else { return };
         let now = ui.input(|i| i.time);
-        if now - at > 2.5 {
+        if now - at > (msg.len() as f64 * 0.055).max(2.5) {
             self.toast = None;
             return;
         }
-        let g = theme::line(ui, msg, theme::semibold(15.0), Color32::BLACK, 500.0);
+        let g = ui.painter().layout(msg.clone(), theme::semibold(15.0), Color32::BLACK, 500.0);
         let r = Rect::from_center_size(pos2(center.center().x, center.bottom() - 40.0), g.size() + vec2(36.0, 20.0));
         ui.painter().rect_filled(r, 10, Color32::WHITE);
         ui.painter().galley(r.center() - g.size() / 2.0, g, Color32::BLACK);
@@ -359,6 +359,10 @@ fn playlist_dialog(ui: &mut Ui, modal: &mut Modal, enter: bool) -> Option<Action
         Modal::Import { url, busy, error } => {
             field(ui, url, "Paste a playlist or album link...");
             ui.label(RichText::new("YouTube, YouTube Music, SoundCloud, Spotify, Deezer or Apple Music.").font(theme::regular(12.5)).color(DIM));
+            ui.label(RichText::new("Spotify links stop at 100 songs. For longer playlists, open a CSV export.").font(theme::regular(12.5)).color(DIM));
+            if !*busy && ui.button("Open a CSV file\u{2026}").clicked() {
+                action = Some(Action::ImportCsv);
+            }
             if let Some(e) = error {
                 ui.label(RichText::new(e.as_str()).color(theme::ERROR));
             }
