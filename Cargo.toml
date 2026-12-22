@@ -4,7 +4,7 @@ version = "0.1.1"
 edition = "2024"
 
 [dependencies]
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "system_fonts"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "links", "default_fonts", "glow", "system_fonts"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 lofty = "0.26.0"
 md5 = "0.8"
