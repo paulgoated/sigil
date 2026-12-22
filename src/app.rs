@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Id, Key, Rect, Ui, pos2};
 
@@ -262,7 +262,8 @@ pub struct SigilApp {
     /// Autoplay: the (song, queue length) last asked for, and whether a request runs.
     autoplay_tried: Option<(usize, usize)>,
     pub autoplay_busy: bool,
-    pub toast: Option<(String, f64)>,
+    /// A short message at the bottom, and when it was first drawn.
+    pub toast: Option<(String, Option<f64>)>,
 
     pub queue: Vec<usize>,
     pub queue_pos: Option<usize>,
@@ -289,6 +290,7 @@ pub struct SigilApp {
     pub lastfm_status: Option<String>,
     pub update: updater::State,
     pub tools: tools::State,
+    started: Instant,
     last_time: f64,
 
     pub actions: Vec<Action>,
@@ -405,6 +407,7 @@ impl SigilApp {
             lastfm_status: None,
             update: updater::State::Idle,
             tools: tools::State::Idle,
+            started: Instant::now(),
             last_time: 0.0,
             actions: Vec::new(),
         };
@@ -516,6 +519,11 @@ impl SigilApp {
     pub fn saved_playlist(&mut self, id: u64) -> Vec<usize> {
         let paths = self.store.playlists.iter().find(|p| p.id == id).map(|p| p.tracks.clone()).unwrap_or_default();
         paths.iter().filter_map(|p| self.song_for(p)).collect()
+    }
+
+    /// App clock: seconds since Sigil started. egui's own time stands still while the window is minimized.
+    pub fn now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
     }
 
     /// Animation length, or none with "Reduce motion".
@@ -778,7 +786,8 @@ impl SigilApp {
     }
 
     fn toast(&mut self, msg: impl Into<String>, ctx: &egui::Context) {
-        self.toast = Some((msg.into(), ctx.input(|i| i.time)));
+        self.toast = Some((msg.into(), None));
+        ctx.request_repaint();
     }
 
     // ----------------------------------------------------------------- search
@@ -1281,7 +1290,7 @@ impl SigilApp {
         }
     }
 
-    /// Tray, global shortcuts, close-to-tray and the mini player.
+    /// Tray, global shortcuts and close-to-tray.
     fn desktop_events(&mut self, ctx: &egui::Context) {
         if self.desktop.is_none() {
             self.desktop = Some(crate::desktop::Desktop::new(ctx, self.store.prefs.global_shortcuts));
@@ -1294,7 +1303,11 @@ impl SigilApp {
                 DeskEvent::PlayPause => self.actions.push(Action::TogglePlay),
                 DeskEvent::Next => self.actions.push(Action::Next),
                 DeskEvent::Previous => self.actions.push(Action::Previous),
-                DeskEvent::Mini => self.mini = !self.mini,
+                DeskEvent::Mini => {
+                    self.mini = !self.mini;
+                    // `ui` opens the small window, and a minimized window only gets one when it asks.
+                    ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+                }
                 DeskEvent::Quit => {
                     self.quitting = true;
                     ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
@@ -1306,11 +1319,6 @@ impl SigilApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             self.hidden = true;
         }
-        if self.hidden && self.is_playing() {
-            // Keep advancing songs and scrobbling while hidden.
-            ctx.request_repaint_after(Duration::from_millis(400));
-        }
-        self.mini_player(ctx);
         self.trim_in_background(ctx);
     }
 
@@ -1319,7 +1327,7 @@ impl SigilApp {
     fn trim_in_background(&mut self, ctx: &egui::Context) {
         let (focused, minimized) = ctx.input_for(egui::ViewportId::ROOT, |i| (i.viewport().focused.unwrap_or(true), i.viewport().minimized.unwrap_or(false)));
         let background = self.hidden || minimized || !focused;
-        let now = ctx.input(|i| i.time);
+        let now = self.now();
         if !background {
             self.background_since = None;
             return;
@@ -1868,13 +1876,15 @@ impl SigilApp {
 }
 
 impl eframe::App for SigilApp {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        let now = ctx.input(|i| i.time);
+    /// Everything that must go on when nobody is looking. eframe calls this before every `ui`,
+    /// and on its own while the window is minimized. Time and key presses from egui don't belong
+    /// here: without `ui` they stay those of the last frame that was drawn.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let now = self.now();
         let dt = (now - self.last_time).clamp(0.0, 0.5) as f32;
         self.last_time = now;
         self.poll_scans();
-        self.poll_jobs(&ctx);
+        self.poll_jobs(ctx);
         self.poll_pending();
         if let Some(e) = &self.engine {
             e.tick();
@@ -1883,15 +1893,11 @@ impl eframe::App for SigilApp {
             }
         }
         self.auto_advance();
-        self.handle_keys(&ctx);
-        self.update_search(&ctx);
         self.track_listening(dt);
         self.update_discord(now);
-        self.update_spectrum();
-        self.update_mixes(&ctx, now);
-        self.update_autoplay(&ctx);
-        self.update_translation();
-        self.desktop_events(&ctx);
+        self.update_mixes(ctx, now);
+        self.update_autoplay(ctx);
+        self.desktop_events(ctx);
         if let Some(sl) = self.sleep {
             if !sl.track_end && now >= sl.until {
                 self.sleep = None;
@@ -1900,6 +1906,23 @@ impl eframe::App for SigilApp {
                 }
             }
         }
+        self.apply(ctx);
+
+        if self.sleep.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+        if self.is_playing() || self.is_loading() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.handle_keys(&ctx);
+        self.update_search(&ctx);
+        self.update_spectrum();
+        self.update_translation();
+        self.mini_player(&ctx);
 
         let full = ui.max_rect();
         let bg = crate::theme::base().unwrap_or(if self.store.dark_bg { crate::theme::BG } else { Color32::BLACK });
@@ -1958,9 +1981,6 @@ impl eframe::App for SigilApp {
         }
 
         let scanning = self.playlists.iter().any(|p| p.scanning);
-        if self.sleep.is_some() {
-            ctx.request_repaint_after(Duration::from_millis(500));
-        }
         let busy = self.is_loading() || self.online.values().any(|s| matches!(s, SearchState::Loading)) || self.toast.is_some();
         if self.is_playing() {
             ctx.request_repaint_after(Duration::from_millis(if self.store.visualizer { 33 } else { 66 }));

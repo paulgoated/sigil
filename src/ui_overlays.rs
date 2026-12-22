@@ -363,7 +363,7 @@ impl SigilApp {
     }
 
     fn sleep_tab(&mut self, ui: &mut Ui, body: Rect) {
-        let now = ui.input(|i| i.time);
+        let now = self.now();
         let p = ui.painter().clone();
         let card = Rect::from_min_size(body.min, vec2(body.width(), 246.0));
         p.rect_filled(card, 14, ITEM);

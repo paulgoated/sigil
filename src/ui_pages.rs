@@ -239,9 +239,9 @@ impl SigilApp {
     }
 
     pub fn toast_ui(&mut self, ui: &mut Ui, center: Rect) {
-        let Some((msg, at)) = &self.toast else { return };
+        let Some((msg, shown)) = &mut self.toast else { return };
         let now = ui.input(|i| i.time);
-        if now - at > (msg.len() as f64 * 0.055).max(2.5) {
+        if now - *shown.get_or_insert(now) > (msg.len() as f64 * 0.055).max(2.5) {
             self.toast = None;
             return;
         }
