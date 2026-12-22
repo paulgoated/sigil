@@ -97,12 +97,17 @@ pub fn download(key: &Path, url: String, fallback: Option<String>) -> Download {
     let target = file.clone();
     std::thread::spawn(move || {
         let part = target.with_extension("part");
-        let mut result = fetch(&url, &part, &st);
+        // SoundCloud songs come in pieces, which yt-dlp keeps in its current folder under the
+        // same names for every song. Two downloads in one folder would mix them up.
+        let pieces = target.with_extension("pieces");
+        let _ = std::fs::create_dir_all(&pieces);
+        let mut result = fetch(&url, &part, &pieces, &st);
         if result.is_err() && st.written.load(Ordering::Acquire) == 0 && !st.cancel.load(Ordering::Acquire) {
             if let Some(fb) = fallback {
-                result = fetch(&fb, &part, &st);
+                result = fetch(&fb, &part, &pieces, &st);
             }
         }
+        let _ = std::fs::remove_dir_all(&pieces);
         match result {
             Ok(()) => {
                 let _ = std::fs::rename(&part, &target);
@@ -129,10 +134,11 @@ fn quality_format() -> &'static str {
     }
 }
 
-fn fetch(url: &str, part: &Path, st: &DlState) -> Result<(), String> {
+fn fetch(url: &str, part: &Path, pieces: &Path, st: &DlState) -> Result<(), String> {
     let url = crate::online::resolve(url)?;
     let mut child = net::yt_dlp()?
         .args(["-q", "-f", quality_format(), "-o", "-", &url])
+        .current_dir(pieces)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
