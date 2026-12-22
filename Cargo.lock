@@ -3133,24 +3133,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "riff-rs"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "global-hotkey",
- "image",
- "lofty",
- "md5",
- "rfd",
- "rodio",
- "serde",
- "serde_json",
- "sha2",
- "tray-icon",
- "ureq",
-]
-
-[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3381,6 +3363,24 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "sigil"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "global-hotkey",
+ "image",
+ "lofty",
+ "md5",
+ "rfd",
+ "rodio",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tray-icon",
+ "ureq",
+]
 
 [[package]]
 name = "signal-hook-registry"

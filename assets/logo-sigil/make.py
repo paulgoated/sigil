@@ -1,4 +1,4 @@
-"""Draws the Riff sigil sword (logo.svg, PNGs, logo.ico). Small icon sizes use fewer, thicker strokes."""
+"""Draws the Sigil sword (logo.svg, PNGs, logo.ico). Small icon sizes use fewer, thicker strokes."""
 from PIL import Image, ImageDraw
 
 BLADE = [(0,-440),(15,-330),(23,-120),(30,60),(17,128),(12,150),(9,300),(17,322),(0,450)]

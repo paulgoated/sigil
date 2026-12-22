@@ -1,4 +1,4 @@
-# Builds Riff and publishes it as a GitHub release that running copies can update to.
+# Builds Sigil and publishes it as a GitHub release that running copies can update to.
 # Raise `version` in Cargo.toml first. -NoPublish only makes the files in .\dist.
 param([string]$Notes = '', [switch]$NoPublish)
 $ErrorActionPreference = 'Stop'
@@ -13,9 +13,9 @@ if ($LASTEXITCODE) { throw 'Build failed.' }
 $target = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory
 
 New-Item -ItemType Directory -Force dist | Out-Null
-$exe = Join-Path $PSScriptRoot 'dist\Riff.exe'
+$exe = Join-Path $PSScriptRoot 'dist\Sigil.exe'
 $json = Join-Path $PSScriptRoot 'dist\latest.json'
-Copy-Item (Join-Path $target 'release\riff-rs.exe') $exe -Force
+Copy-Item (Join-Path $target 'release\Sigil.exe') $exe -Force
 $manifest = [ordered]@{
     version = $version
     notes   = $Notes
@@ -23,9 +23,9 @@ $manifest = [ordered]@{
     sha256  = (Get-FileHash $exe -Algorithm SHA256).Hash
 } | ConvertTo-Json
 [IO.File]::WriteAllText($json, $manifest)   # UTF-8 without BOM
-Write-Host "Riff $version is ready in dist."
+Write-Host "Sigil $version is ready in dist."
 
 if (-not $NoPublish) {
-    gh release create "v$version" $exe $json --repo $repo --title "Riff $version" --notes "$Notes"
+    gh release create "v$version" $exe $json --repo $repo --title "Sigil $version" --notes "$Notes"
     if ($LASTEXITCODE) { throw 'Publishing failed.' }
 }

@@ -54,8 +54,8 @@ pub struct Download {
     pub state: Arc<DlState>,
 }
 
-/// Audio cache: a `cache` folder next to Riff.exe, so the app and its cache live on
-/// the same drive; %LOCALAPPDATA%\riff-rs\cache when that folder cannot be made.
+/// Audio cache: a `cache` folder next to Sigil.exe, so the app and its cache live on
+/// the same drive; %LOCALAPPDATA%\sigil\cache when that folder cannot be made.
 pub fn cache_dir() -> PathBuf {
     static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
@@ -64,7 +64,7 @@ pub fn cache_dir() -> PathBuf {
             return dir;
         }
         let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-        base.join("riff-rs").join("cache")
+        base.join("sigil").join("cache")
     })
     .clone()
 }

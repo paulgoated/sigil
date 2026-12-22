@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, Mesh, Rect, Shape, TextureHandle, Ui, pos2};
 
-use crate::app::RiffApp;
+use crate::app::SigilApp;
 
 /// The custom background picture, loaded once.
 #[derive(Default)]
@@ -28,7 +28,7 @@ fn hue(c: Color32, deg: f32) -> Color32 {
     Color32::from_rgb(ch(m[0]), ch(m[1]), ch(m[2]))
 }
 
-impl RiffApp {
+impl SigilApp {
     /// Paints the chosen background over the whole window. Returns true when one is shown.
     pub fn paint_background(&mut self, ui: &mut Ui, full: Rect) -> bool {
         let ctx = ui.ctx().clone();
@@ -84,7 +84,7 @@ fn load_texture(ctx: &egui::Context, path: &std::path::Path) -> Option<TextureHa
     let img = img.resize(2560, 1600, image::imageops::FilterType::Triangle).to_rgba8();
     let size = [img.width() as usize, img.height() as usize];
     let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
-    Some(ctx.load_texture("riff_bg", color, egui::TextureOptions::LINEAR))
+    Some(ctx.load_texture("sigil_bg", color, egui::TextureOptions::LINEAR))
 }
 
 /// Soft colored blobs drifting over a dark base, drawn as one vertex-colored grid.

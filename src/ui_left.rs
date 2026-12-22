@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Align2, Color32, Id, Rect, Sense, Ui, UiBuilder, ViewportCommand, pos2, vec2};
 
-use crate::app::{Action, AudioTab, Overlay, Page, RightView, RiffApp};
+use crate::app::{Action, AudioTab, Overlay, Page, RightView, SigilApp};
 use crate::icons::{self, Icon};
 use crate::theme::{self, ON_SURFACE, white};
 use crate::widgets::{self, DIM};
@@ -21,7 +21,7 @@ enum Entry {
     Folder { folder: PathBuf, name: String, count: usize, first: Option<usize>, scanning: bool },
 }
 
-impl RiffApp {
+impl SigilApp {
     pub fn left_panel(&mut self, ui: &mut Ui, rect: Rect) {
         let ctx = ui.ctx().clone();
         ui.painter().rect_filled(rect, 10, crate::theme::glass(crate::theme::surface(PANEL, 0)));

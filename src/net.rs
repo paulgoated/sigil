@@ -1,4 +1,4 @@
-//! HTTP helpers and the external tools (yt-dlp, ffmpeg) Riff streams with.
+//! HTTP helpers and the external tools (yt-dlp, ffmpeg) Sigil streams with.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -56,7 +56,7 @@ pub fn post_json(url: &str, headers: &[(&str, &str)], body: &serde_json::Value) 
 pub fn post_form(url: &str, form: &[(&str, &str)]) -> Result<serde_json::Value, String> {
     let resp = agent()
         .post(url)
-        .header("User-Agent", "riff-rs")
+        .header("User-Agent", "sigil")
         .config()
         .http_status_as_error(false)
         .build()
@@ -87,7 +87,7 @@ pub struct Tools {
     pub node: bool,
 }
 
-/// Looks next to riff-rs.exe first (a bundled copy wins), then on PATH.
+/// Looks next to Sigil.exe first (a bundled copy wins), then on PATH.
 pub fn tools() -> &'static Tools {
     static TOOLS: OnceLock<Tools> = OnceLock::new();
     TOOLS.get_or_init(|| Tools {
@@ -120,7 +120,7 @@ pub fn command(program: &Path) -> Command {
 
 /// yt-dlp with the flags every call shares.
 pub fn yt_dlp() -> Result<Command, String> {
-    let exe = tools().yt_dlp.as_ref().ok_or("yt-dlp not found. Install it (scoop install yt-dlp) or put yt-dlp.exe next to Riff.exe.")?;
+    let exe = tools().yt_dlp.as_ref().ok_or("yt-dlp not found. Install it (scoop install yt-dlp) or put yt-dlp.exe next to Sigil.exe.")?;
     let mut cmd = command(exe);
     cmd.args(["--no-warnings", "--no-playlist"]);
     if tools().node {

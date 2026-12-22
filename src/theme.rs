@@ -13,9 +13,9 @@ pub const PRIMARY: Color32 = Color32::from_rgb(0x52, 0x47, 0xD1);
 pub const ON_SURFACE: Color32 = Color32::from_rgb(0xE6, 0xE6, 0xE8);
 pub const ERROR: Color32 = Color32::from_rgb(0xF2, 0xB8, 0xB5);
 
-/// Accent choices in Settings > Appearance (Riff purple first).
+/// Accent choices in Settings > Appearance (violet first).
 pub const ACCENTS: &[(&str, Color32)] = &[
-    ("Riff", Color32::from_rgb(0x7C, 0x6C, 0xF2)),
+    ("Violet", Color32::from_rgb(0x7C, 0x6C, 0xF2)),
     ("Green", Color32::from_rgb(0x1E, 0xD7, 0x60)),
     ("Blue", Color32::from_rgb(0x3D, 0x8B, 0xFF)),
     ("Pink", Color32::from_rgb(0xFF, 0x5C, 0xA8)),

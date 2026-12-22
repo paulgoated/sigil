@@ -2,12 +2,12 @@
 
 use eframe::egui::{self, Align2, Color32, Id, Rect, RichText, Sense, Ui, UiBuilder, pos2, vec2};
 
-use crate::app::{Action, LyricsState, Modal, RiffApp};
+use crate::app::{Action, LyricsState, Modal, SigilApp};
 use crate::icons::{self, Icon};
 use crate::theme::{self, white};
 use crate::widgets::{self, DIM};
 
-impl RiffApp {
+impl SigilApp {
     pub fn lyrics_page(&mut self, ui: &mut Ui, rect: Rect) {
         let ctx = ui.ctx().clone();
         let song = self.current();

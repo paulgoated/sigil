@@ -1,5 +1,5 @@
 //! What survives a restart: library, liked songs, playlists, history, effects, settings.
-//! Saved as JSON in data\library.json next to Riff.exe.
+//! Saved as JSON in data\library.json next to Sigil.exe.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -76,11 +76,11 @@ pub struct Prefs {
     pub np_hide_text: bool,
     /// Seconds songs overlap when one ends and the next begins (0 = off).
     pub crossfade: f32,
-    /// Closing the window keeps Riff playing in the tray.
+    /// Closing the window keeps Sigil playing in the tray.
     pub close_to_tray: bool,
-    /// Media keys and Ctrl+Alt shortcuts work when Riff is in the background.
+    /// Media keys and Ctrl+Alt shortcuts work when Sigil is in the background.
     pub global_shortcuts: bool,
-    /// Look for a new version each time Riff starts.
+    /// Look for a new version each time Sigil starts.
     pub update_check: bool,
     /// Show a translation under each lyric line.
     pub lyrics_translate: bool,
@@ -213,14 +213,14 @@ impl Default for Store {
     }
 }
 
-/// `data\library.json` next to Riff.exe; %APPDATA%\riff-rs when that folder cannot be made.
+/// `data\library.json` next to Sigil.exe; %APPDATA%\sigil when that folder cannot be made.
 /// AppData is not the first choice because Windows redirects it for programs started by
-/// a packaged (MSIX) app, so the library would differ depending on who launched Riff.
+/// a packaged (MSIX) app, so the library would differ depending on who launched Sigil.
 fn file() -> Option<PathBuf> {
     let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("data")));
     let dir = match beside.filter(|d| std::fs::create_dir_all(d).is_ok()) {
         Some(dir) => dir,
-        None => PathBuf::from(std::env::var_os("APPDATA")?).join("riff-rs"),
+        None => PathBuf::from(std::env::var_os("APPDATA")?).join("sigil"),
     };
     Some(dir.join("library.json"))
 }

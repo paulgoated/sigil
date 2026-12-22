@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, Align, Align2, Color32, CursorIcon, Id, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 
-use crate::app::{Action, AudioTab, Overlay, RiffApp, SearchState, SearchTab, Sleep};
+use crate::app::{Action, AudioTab, Overlay, SigilApp, SearchState, SearchTab, Sleep};
 use crate::fx::{EQ_FREQS, FxSettings, PRESETS};
 use crate::icons::{self, Icon};
 use crate::library::Source;
@@ -19,7 +19,7 @@ const ITEM: Color32 = Color32::from_rgb(0x22, 0x22, 0x24);
 const SEARCH_ROW: f32 = 52.0;
 const RECENT_ROW: f32 = 40.0;
 
-impl RiffApp {
+impl SigilApp {
     pub fn overlay_ui(&mut self, ctx: &egui::Context, full: Rect) {
         match self.overlay {
             Overlay::None => {}
@@ -574,8 +574,8 @@ impl RiffApp {
                 changed |= toggle_row(ui, "Show table columns (Album) in Playlists & Liked Songs", "Album column in wide song lists.", &mut p.album_column);
                 changed |= toggle_row(ui, "Show track source logo next to artist", "YouTube or SoundCloud mark before the artist name.", &mut p.source_logo);
                 changed |= toggle_row(ui, "Show track numbers in lists", "Number the rows of playlists and Liked songs.", &mut p.track_numbers);
-                changed |= toggle_row(ui, "Close to tray", "Closing the window keeps Riff playing in the system tray.", &mut p.close_to_tray);
-                if toggle_row(ui, "Global shortcuts", "Media keys and Ctrl+Alt+Space / \u{2190} / \u{2192} work when Riff is in the background.", &mut p.global_shortcuts) {
+                changed |= toggle_row(ui, "Close to tray", "Closing the window keeps Sigil playing in the system tray.", &mut p.close_to_tray);
+                if toggle_row(ui, "Global shortcuts", "Media keys and Ctrl+Alt+Space / \u{2190} / \u{2192} work when Sigil is in the background.", &mut p.global_shortcuts) {
                     if let Some(d) = &mut self.desktop {
                         d.set_shortcuts(p.global_shortcuts);
                     }
@@ -712,8 +712,8 @@ impl RiffApp {
                 ui.label(RichText::new("Applies to songs that are not cached yet.").font(theme::regular(12.5)).color(DIM));
             }
             _ => {
-                ui.label(RichText::new("Riff").font(theme::bold(28.0)).color(Color32::WHITE));
-                ui.label(RichText::new("Rust edition \u{2022} local files, YouTube Music and SoundCloud").color(DIM));
+                ui.label(RichText::new("Sigil").font(theme::bold(28.0)).color(Color32::WHITE));
+                ui.label(RichText::new("Local files, YouTube Music and SoundCloud").color(DIM));
                 divider(ui);
                 self.update_ui(ui);
                 changed |= toggle_row(ui, "Check for updates at start", "Asks GitHub whether a newer version is out.", &mut self.store.prefs.update_check);
@@ -740,7 +740,7 @@ impl RiffApp {
                 let done = updater::DOWNLOADED.load(std::sync::atomic::Ordering::Relaxed);
                 format!("Downloading {}: {}%", r.version, done * 100 / r.size.max(1))
             }
-            State::Installed(v) => format!("Version {v} is installed. Restart Riff to use it."),
+            State::Installed(v) => format!("Version {v} is installed. Restart Sigil to use it."),
             State::Failed(e) => format!("Update failed: {e}"),
         };
         title(ui, &format!("Version {}", updater::VERSION), &desc);
@@ -755,7 +755,7 @@ impl RiffApp {
                 }
             }
             State::Installed(_) => {
-                if ui.button("Restart Riff").clicked() {
+                if ui.button("Restart Sigil").clicked() {
                     action = Some(Action::RestartForUpdate);
                 }
             }
@@ -1047,7 +1047,7 @@ fn choice_row(ui: &mut Ui, name: &str, options: &[&str; 2], value: &mut bool) ->
     changed
 }
 
-impl RiffApp {
+impl SigilApp {
     /// Theme presets, the user's saved themes, and color pickers for the active one.
     fn custom_themes(&mut self, ui: &mut Ui) -> bool {
         use crate::store::CustomTheme;

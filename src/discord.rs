@@ -1,4 +1,4 @@
-//! Discord Rich Presence over Discord's local IPC pipe ("Listening to Riff").
+//! Discord Rich Presence over Discord's local IPC pipe ("Listening to Sigil").
 
 use std::fs::File;
 use std::io::{Read, Write};
@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use serde_json::json;
 
-/// Riff's Discord application, so the status reads "Listening to Riff".
-pub const DEFAULT_CLIENT_ID: &str = "1520100510877749358";
+/// Sigil's Discord application, so the status reads "Listening to Sigil".
+pub const DEFAULT_CLIENT_ID: &str = "1584818265434234902";
 
 #[derive(Clone, PartialEq)]
 pub struct Presence {

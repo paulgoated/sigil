@@ -2,7 +2,7 @@
 
 use eframe::egui::{self, Align2, Color32, CursorIcon, Id, Mesh, Rect, Sense, Shape, Ui, UiBuilder, pos2, vec2};
 
-use crate::app::{Action, RightView, RiffApp};
+use crate::app::{Action, RightView, SigilApp};
 use crate::icons::{self, Icon};
 use crate::theme::{self, ON_SURFACE, white};
 use crate::widgets::{self, DIM};
@@ -10,7 +10,7 @@ use crate::widgets::{self, DIM};
 const PANEL: Color32 = Color32::from_rgb(0x1B, 0x1B, 0x1C);
 const PANEL_TOP: Color32 = Color32::from_rgb(0x2C, 0x2C, 0x2E);
 
-impl RiffApp {
+impl SigilApp {
     pub fn right_panel(&mut self, ui: &mut Ui, rect: Rect) {
         let ctx = ui.ctx().clone();
         let panel = crate::theme::glass(crate::theme::surface(PANEL, 9));

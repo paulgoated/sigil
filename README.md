@@ -1,11 +1,11 @@
-# riff-rs
+# Sigil
 
-<img src="assets/logo-sigil/logo_256.png" width="128" alt="Logo riff-rs">
+<img src="assets/logo-sigil/logo_256.png" width="128" alt="Logo Sigil">
 
 > Rebuild tidak resmi dari [Riff](https://github.com/rootscripts/riff) karya **rootscripts**, ditulis ulang dalam Rust.
 > Tidak berafiliasi dengan proyek aslinya. Ide, tampilan, dan perilaku aplikasi berasal dari Riff.
 
-Riff (pemutar musik desktop) versi full Rust: egui/eframe untuk UI, rodio untuk audio.
+Pemutar musik desktop full Rust: egui/eframe untuk UI, rodio untuk audio.
 
 ## Fitur
 
@@ -19,13 +19,13 @@ Riff (pemutar musik desktop) versi full Rust: egui/eframe untuk UI, rodio untuk 
 
 ## Syarat streaming
 
-Butuh yt-dlp, ffmpeg, dan Node.js di PATH, atau taruh `yt-dlp.exe` dan `ffmpeg.exe` di sebelah `Riff.exe`:
+Butuh yt-dlp, ffmpeg, dan Node.js di PATH, atau taruh `yt-dlp.exe` dan `ffmpeg.exe` di sebelah `Sigil.exe`:
 
     scoop install yt-dlp ffmpeg nodejs
 
 ## Update
 
-Riff mengecek versi baru saat dibuka. Update dipasang dari Settings, About.
+Sigil mengecek versi baru saat dibuka. Update dipasang dari Settings, About.
 
 ## Build
 

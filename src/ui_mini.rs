@@ -2,25 +2,25 @@
 
 use eframe::egui::{self, Align2, Color32, Id, Rect, Sense, ViewportBuilder, ViewportCommand, ViewportId, pos2, vec2};
 
-use crate::app::{Action, RiffApp};
+use crate::app::{Action, SigilApp};
 use crate::icons::{self, Icon};
 use crate::theme::{self, white};
 use crate::widgets;
 
-impl RiffApp {
+impl SigilApp {
     pub fn mini_player(&mut self, ctx: &egui::Context) {
         if !self.mini {
             return;
         }
         let builder = ViewportBuilder::default()
-            .with_title("Riff mini player")
+            .with_title("Sigil mini player")
             .with_inner_size([380.0, 112.0])
             .with_resizable(false)
             .with_decorations(false)
             .with_always_on_top()
             .with_transparent(true)
             .with_icon(egui::IconData { rgba: crate::desktop::icon_rgba(64), width: 64, height: 64 });
-        ctx.show_viewport_immediate(ViewportId::from_hash_of("riff_mini"), builder, |ui, _| {
+        ctx.show_viewport_immediate(ViewportId::from_hash_of("sigil_mini"), builder, |ui, _| {
             let ctx = ui.ctx().clone();
             if ctx.input(|i| i.viewport().close_requested()) {
                 self.mini = false;
@@ -90,7 +90,7 @@ impl RiffApp {
                 self.mini = false;
             }
             let big = Rect::from_center_size(pos2(x.center().x, x.center().y + 30.0), vec2(26.0, 26.0));
-            if widgets::icon_button(ui, big, "mini_big", Icon::Expand, 0.55, false, true).on_hover_text("Open Riff").clicked() {
+            if widgets::icon_button(ui, big, "mini_big", Icon::Expand, 0.55, false, true).on_hover_text("Open Sigil").clicked() {
                 self.show_main(&ctx);
                 self.mini = false;
             }

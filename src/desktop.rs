@@ -40,12 +40,12 @@ impl Desktop {
         let (tx, rx) = channel();
 
         // Tray menu.
-        let show = MenuItem::new("Show Riff", true, None);
+        let show = MenuItem::new("Show Sigil", true, None);
         let play = MenuItem::new("Play / Pause", true, None);
         let next = MenuItem::new("Next", true, None);
         let prev = MenuItem::new("Previous", true, None);
         let mini = MenuItem::new("Mini player", true, None);
-        let quit = MenuItem::new("Quit Riff", true, None);
+        let quit = MenuItem::new("Quit Sigil", true, None);
         let menu = Menu::new();
         let sep = PredefinedMenuItem::separator();
         let sep2 = PredefinedMenuItem::separator();
@@ -59,7 +59,7 @@ impl Desktop {
             (quit.id().clone(), DeskEvent::Quit),
         ];
         let icon = tray_icon::Icon::from_rgba(icon_rgba(32), 32, 32).ok();
-        let mut builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("Riff").with_menu_on_left_click(false);
+        let mut builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("Sigil").with_menu_on_left_click(false);
         if let Some(icon) = icon {
             builder = builder.with_icon(icon);
         }

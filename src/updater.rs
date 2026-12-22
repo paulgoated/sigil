@@ -1,6 +1,6 @@
-//! In-app updates from GitHub Releases: check, download, verify, swap Riff.exe.
+//! In-app updates from GitHub Releases: check, download, verify, swap Sigil.exe.
 //!
-//! Every release (tag `v1.2.3`) carries `Riff.exe` and `latest.json`, both made by release.ps1.
+//! Every release (tag `v1.2.3`) carries `Sigil.exe` and `latest.json`, both made by release.ps1.
 //! The app reads `latest.json` from the newest release instead of asking api.github.com,
 //! which allows only 60 requests an hour per IP address.
 
@@ -13,7 +13,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 /// GitHub repository the releases come from. It has to be public.
-const REPO: &str = "paulgoated/riff-rs";
+const REPO: &str = "paulgoated/sigil";
 const MAX_SIZE: u64 = 300 * 1024 * 1024;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -69,7 +69,7 @@ fn newer_release(manifest: &str, current: &str) -> Result<Option<Release>, Strin
 pub fn install(release: &Release) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let new = exe.with_extension("update");
-    let result = download(&format!("https://github.com/{REPO}/releases/download/v{}/Riff.exe", release.version), &release.sha256, &new).and_then(|()| swap(&exe, &new));
+    let result = download(&format!("https://github.com/{REPO}/releases/download/v{}/Sigil.exe", release.version), &release.sha256, &new).and_then(|()| swap(&exe, &new));
     if result.is_err() {
         let _ = std::fs::remove_file(&new);
     }
@@ -84,9 +84,9 @@ fn download(url: &str, sha256: &str, to: &Path) -> Result<(), String> {
         .timeout_global(Some(Duration::from_secs(30 * 60)))
         .build()
         .into();
-    let mut resp = agent.get(url).header("User-Agent", "riff-rs").call().map_err(|e| e.to_string())?;
+    let mut resp = agent.get(url).header("User-Agent", "sigil").call().map_err(|e| e.to_string())?;
     let mut body = resp.body_mut().with_config().limit(MAX_SIZE).reader();
-    let mut file = std::fs::File::create(to).map_err(|e| format!("Cannot write next to Riff.exe: {e}"))?;
+    let mut file = std::fs::File::create(to).map_err(|e| format!("Cannot write next to Sigil.exe: {e}"))?;
     let mut hash = Sha256::new();
     let mut buf = vec![0; 64 * 1024];
     loop {
@@ -114,10 +114,10 @@ fn old_exe(exe: &Path) -> PathBuf {
 fn swap(exe: &Path, new: &Path) -> Result<(), String> {
     let old = old_exe(exe);
     let _ = std::fs::remove_file(&old);
-    std::fs::rename(exe, &old).map_err(|e| format!("Cannot replace Riff.exe: {e}"))?;
+    std::fs::rename(exe, &old).map_err(|e| format!("Cannot replace Sigil.exe: {e}"))?;
     if let Err(e) = std::fs::rename(new, exe) {
         let _ = std::fs::rename(&old, exe);
-        return Err(format!("Cannot replace Riff.exe: {e}"));
+        return Err(format!("Cannot replace Sigil.exe: {e}"));
     }
     Ok(())
 }
@@ -146,9 +146,9 @@ mod tests {
 
     #[test]
     fn swap_replaces_and_rolls_back() {
-        let dir = std::env::temp_dir().join(format!("riff-swap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sigil-swap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (exe, new) = (dir.join("Riff.exe"), dir.join("Riff.update"));
+        let (exe, new) = (dir.join("Sigil.exe"), dir.join("Sigil.update"));
         std::fs::write(&exe, "one").unwrap();
         assert!(swap(&exe, &new).is_err());
         assert_eq!(std::fs::read(&exe).unwrap(), b"one");
@@ -166,7 +166,7 @@ mod tests {
         let base = "https://github.com/jqlang/jq/releases/download/jq-1.8.2";
         let sums = crate::net::get_text(&format!("{base}/sha256sum.txt")).unwrap();
         let sum = sums.lines().find(|l| l.ends_with("jq-windows-amd64.exe")).unwrap().split_whitespace().next().unwrap();
-        let to = std::env::temp_dir().join(format!("riff-dl-{}", std::process::id()));
+        let to = std::env::temp_dir().join(format!("sigil-dl-{}", std::process::id()));
         download(&format!("{base}/jq-windows-amd64.exe"), sum, &to).unwrap();
         assert_eq!(std::fs::metadata(&to).unwrap().len(), DOWNLOADED.load(Ordering::Relaxed));
         assert!(download(&format!("{base}/jq-windows-amd64.exe"), "00", &to).unwrap_err().contains("checksum"));

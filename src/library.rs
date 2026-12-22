@@ -6,7 +6,7 @@ use std::time::Duration;
 use lofty::prelude::*;
 use serde::{Deserialize, Serialize};
 
-/// Formats Riff plays from disk (same list as the original app).
+/// Formats Sigil plays from disk (same list as the original app).
 const AUDIO_EXTENSIONS: &[&str] = &["flac", "wav", "mp3", "ogg", "m4a"];
 
 #[derive(Clone, Debug)]

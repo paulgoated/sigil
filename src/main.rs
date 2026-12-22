@@ -33,7 +33,7 @@ fn main() -> eframe::Result {
     updater::clean_up();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("Riff")
+            .with_title("Sigil")
             .with_decorations(false)
             .with_inner_size([1360.0, 860.0])
             .with_min_inner_size([1100.0, 680.0])
@@ -41,7 +41,7 @@ fn main() -> eframe::Result {
         centered: true,
         ..Default::default()
     };
-    let result = eframe::run_native("Riff", options, Box::new(|cc| Ok(Box::new(app::RiffApp::new(cc)))));
+    let result = eframe::run_native("Sigil", options, Box::new(|cc| Ok(Box::new(app::SigilApp::new(cc)))));
     // Started only now, so the new version finds the hotkeys and the tray free.
     if updater::RESTART.load(std::sync::atomic::Ordering::Relaxed) {
         if let Ok(exe) = exe {

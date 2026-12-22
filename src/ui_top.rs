@@ -2,14 +2,14 @@
 
 use eframe::egui::{self, Color32, Id, Rect, Sense, Ui, ViewportCommand, pos2, vec2};
 
-use crate::app::{Action, Overlay, Page, RiffApp};
+use crate::app::{Action, Overlay, Page, SigilApp};
 use crate::icons::{self, Icon};
 use crate::theme::{self, ON_SURFACE, white};
 use crate::widgets::{self, DIM};
 
 const FIELD: Color32 = Color32::from_rgb(0x1F, 0x1F, 0x1F);
 
-impl RiffApp {
+impl SigilApp {
     pub fn top_bar(&mut self, ui: &mut Ui, rect: Rect) {
         let ctx = ui.ctx().clone();
         let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));

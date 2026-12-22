@@ -2,14 +2,14 @@
 
 use eframe::egui::{Align2, Color32, Rect, Ui, pos2, vec2};
 
-use crate::app::{Action, Overlay, Repeat, RightView, RiffApp};
+use crate::app::{Action, Overlay, Repeat, RightView, SigilApp};
 use crate::icons::{self, Icon};
 use crate::theme::{self, white};
 use crate::widgets::{self, DIM};
 
 const GROUP: Color32 = Color32::from_rgb(0x1A, 0x1A, 0x1B);
 
-impl RiffApp {
+impl SigilApp {
     pub fn bottom_bar(&mut self, ui: &mut Ui, rect: Rect) {
         let ctx = ui.ctx().clone();
         let wave = Rect::from_min_max(pos2(rect.left(), rect.top() + 6.0), rect.max);

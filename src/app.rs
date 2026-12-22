@@ -112,7 +112,7 @@ pub enum Modal {
 pub struct Playlist {
     pub folder: PathBuf,
     pub name: String,
-    /// Indices into `RiffApp::songs`.
+    /// Indices into `SigilApp::songs`.
     pub tracks: Vec<usize>,
     pub scanning: bool,
 }
@@ -202,7 +202,7 @@ pub enum Action {
     ImportPlaylists,
 }
 
-pub struct RiffApp {
+pub struct SigilApp {
     pub engine: Option<Engine>,
     pub store: Store,
     /// Every known song; indices stay valid because songs are only appended.
@@ -236,7 +236,7 @@ pub struct RiffApp {
     /// Buttons that toggle the Audio popup this frame (clicks on them don't close it).
     pub audio_toggles: Vec<Rect>,
     pub mixes: Vec<Mix>,
-    /// Karaoke view filling the whole Riff window (not the screen).
+    /// Karaoke view filling the whole Sigil window (not the screen).
     pub karaoke: bool,
     pub bg: crate::background::BgImage,
     pub mini: bool,
@@ -292,7 +292,7 @@ pub fn now_unix() -> i64 {
 /// Names of the lyric highlight modes, in `Prefs::lyrics_mode` order.
 pub const LYRIC_MODES: [&str; 3] = ["Line", "Word", "Letter"];
 
-impl RiffApp {
+impl SigilApp {
     /// Line -> Word -> Letter -> Line.
     pub fn next_lyrics_mode(&mut self) {
         self.store.prefs.lyrics_mode = (self.store.prefs.lyrics_mode + 1) % LYRIC_MODES.len() as u8;
@@ -406,7 +406,7 @@ impl RiffApp {
         for folder in app.store.folders.clone() {
             app.start_scan(folder, &cc.egui_ctx);
         }
-        // `riff-rs <folder>` adds that folder on start.
+        // `sigil <folder>` adds that folder on start.
         if let Some(folder) = std::env::args_os().nth(1).map(PathBuf::from) {
             app.add_folder(folder, &cc.egui_ctx);
         }
@@ -891,7 +891,7 @@ impl RiffApp {
                 Job::UpdateCheck { quiet, result } => {
                     self.update = match result {
                         Ok(Some(r)) => {
-                            self.toast(format!("Riff {} is available. Open Settings, About.", r.version), ctx);
+                            self.toast(format!("Sigil {} is available. Open Settings, About.", r.version), ctx);
                             updater::State::Available(r)
                         }
                         Ok(None) => updater::State::UpToDate,
@@ -1674,7 +1674,7 @@ impl RiffApp {
                     self.mix_checked = -10.0;
                 }
                 Action::ExportPlaylists => {
-                    let Some(path) = rfd::FileDialog::new().set_file_name("riff-playlists.json").add_filter("JSON", &["json"]).save_file() else { continue };
+                    let Some(path) = rfd::FileDialog::new().set_file_name("sigil-playlists.json").add_filter("JSON", &["json"]).save_file() else { continue };
                     let keys: std::collections::HashSet<&PathBuf> = self.store.playlists.iter().flat_map(|p| &p.tracks).collect();
                     let remote: HashMap<&PathBuf, &crate::library::RemoteMeta> = self.store.remote.iter().filter(|(k, _)| keys.contains(k)).collect();
                     let json = serde_json::json!({ "playlists": self.store.playlists, "remote": remote });
@@ -1808,7 +1808,7 @@ impl RiffApp {
     }
 }
 
-impl eframe::App for RiffApp {
+impl eframe::App for SigilApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align2, Color32, CursorIcon, Id, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 
-use crate::app::{Action, Modal, Page, RiffApp};
+use crate::app::{Action, Modal, Page, SigilApp};
 use crate::icons::{self, Icon};
 use crate::theme::{self, ON_SURFACE, white};
 use crate::widgets::{self, DIM};
@@ -12,7 +12,7 @@ use crate::widgets::{self, DIM};
 const ROW_H: f32 = 50.0;
 const LIST_CARD: Color32 = Color32::from_rgb(0x12, 0x12, 0x13);
 
-impl RiffApp {
+impl SigilApp {
     pub fn center(&mut self, ui: &mut Ui, rect: Rect) {
         match self.page.clone() {
             Page::Home => self.home(ui, rect),
