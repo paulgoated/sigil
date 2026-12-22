@@ -390,7 +390,8 @@ impl SigilApp {
 
         if let Some(err) = &self.error {
             let g = theme::line(ui, err, theme::regular(13.0), theme::ERROR, w);
-            ui.painter().galley(pos2(x, art.top() + 88.0), g, theme::ERROR);
+            // Between the pill and the Play button.
+            ui.painter().galley(pos2(x, art.top() + 89.0 - g.size().y / 2.0), g, theme::ERROR);
         }
     }
 
