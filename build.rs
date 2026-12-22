@@ -6,7 +6,7 @@ fn main() {
     }
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let rc = out.join("riff.rc");
-    let ico = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/riff.ico");
+    let ico = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("assets/riff.ico");
     std::fs::write(&rc, format!("1 ICON \"{}\"\n", ico.display().to_string().replace('\\', "/"))).unwrap();
     let obj = out.join("riff_icon.o");
     let ok = std::process::Command::new("windres")
