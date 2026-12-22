@@ -1,0 +1,13 @@
+/target/
+/dist/
+/data/
+/cache/
+*.exe
+__pycache__/
+
+# Only for this PC
+/.cargo/
+/install.ps1
+/assets/logo-old/
+/assets/logo-sword/
+/assets/logo-pen/

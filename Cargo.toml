@@ -1,0 +1,18 @@
+[package]
+name = "riff-rs"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "system_fonts"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+lofty = "0.26.0"
+md5 = "0.8"
+rfd = "0.18.0"
+rodio = "0.23.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.10"
+ureq = "3"
+tray-icon = "0.25"
+global-hotkey = "0.8"
