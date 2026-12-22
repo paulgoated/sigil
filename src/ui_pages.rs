@@ -5,6 +5,7 @@ use eframe::egui::{self, Align2, Color32, Id, Rect, RichText, Sense, Ui, UiBuild
 use crate::app::{Action, LyricsState, Modal, SigilApp};
 use crate::icons::{self, Icon};
 use crate::theme::{self, white};
+use crate::ui_overlays::tools_button;
 use crate::widgets::{self, DIM};
 
 impl SigilApp {
@@ -244,10 +245,12 @@ impl SigilApp {
             self.toast = None;
             return;
         }
-        let g = ui.painter().layout(msg.clone(), theme::semibold(15.0), Color32::BLACK, 500.0);
+        // In a layer above the dialogs, which would hide it.
+        let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("toast")));
+        let g = p.layout(msg.clone(), theme::semibold(15.0), Color32::BLACK, 500.0);
         let r = Rect::from_center_size(pos2(center.center().x, center.bottom() - 40.0), g.size() + vec2(36.0, 20.0));
-        ui.painter().rect_filled(r, 10, Color32::WHITE);
-        ui.painter().galley(r.center() - g.size() / 2.0, g, Color32::BLACK);
+        p.rect_filled(r, 10, Color32::WHITE);
+        p.galley(r.center() - g.size() / 2.0, g, Color32::BLACK);
     }
 
     pub fn modal_ui(&mut self, ctx: &egui::Context, full: Rect) {
@@ -273,8 +276,17 @@ impl SigilApp {
                 let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
                 match modal {
                     Modal::Import { .. } | Modal::NewPlaylist { .. } => {
-                        if let Some(a) = playlist_dialog(ui, modal, enter) {
+                        if let Some(a) = playlist_dialog(ui, modal, &self.tools, enter) {
                             action = Some(a);
+                        }
+                    }
+                    Modal::Tools { .. } => {
+                        ui.label(RichText::new("Set up streaming").font(theme::bold(22.0)).color(Color32::WHITE));
+                        ui.label("Songs from YouTube and SoundCloud need free programs that are not on this PC yet. Sigil downloads them once.");
+                        action = tools_button(ui, &self.tools);
+                        let installing = matches!(self.tools, crate::tools::State::Installing(_));
+                        if ui.button(if installing { "Hide" } else { "Not now" }).clicked() {
+                            action = Some(Action::CloseModal);
                         }
                     }
                     Modal::Rename { id, name } => {
@@ -309,7 +321,7 @@ fn sweep(synced: &[(f32, String)], i: usize, pos: f32, words: usize) -> f32 {
 
 /// Riff's playlist dialog: "New playlist | Import" tabs, a name or link field,
 /// then Cancel and an accent Create / Import button.
-fn playlist_dialog(ui: &mut Ui, modal: &mut Modal, enter: bool) -> Option<Action> {
+fn playlist_dialog(ui: &mut Ui, modal: &mut Modal, tools: &crate::tools::State, enter: bool) -> Option<Action> {
     let mut action = None;
     let importing = matches!(modal, Modal::Import { .. });
 
@@ -365,6 +377,9 @@ fn playlist_dialog(ui: &mut Ui, modal: &mut Modal, enter: bool) -> Option<Action
             }
             if let Some(e) = error {
                 ui.label(RichText::new(e.as_str()).color(theme::ERROR));
+                if e == crate::net::TOOLS_MISSING {
+                    action = tools_button(ui, tools).or(action);
+                }
             }
             (if *busy { "Importing\u{2026}" } else { "Import" }, !url.trim().is_empty() && !*busy, *busy)
         }

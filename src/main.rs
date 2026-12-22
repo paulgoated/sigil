@@ -19,6 +19,7 @@ mod icons;
 mod library;
 mod store;
 mod theme;
+mod tools;
 mod ui_bottom;
 mod ui_center;
 mod ui_left;

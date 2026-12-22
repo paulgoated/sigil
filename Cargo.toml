@@ -1,6 +1,6 @@
 [package]
 name = "sigil"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 
 [dependencies]
@@ -16,3 +16,4 @@ sha2 = "0.10"
 ureq = "3"
 tray-icon = "0.25"
 global-hotkey = "0.8"
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2"] }

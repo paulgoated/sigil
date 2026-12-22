@@ -19,9 +19,11 @@ Pemutar musik desktop full Rust: egui/eframe untuk UI, rodio untuk audio.
 
 ## Syarat streaming
 
-Butuh yt-dlp, ffmpeg, dan Node.js di PATH, atau taruh `yt-dlp.exe` dan `ffmpeg.exe` di sebelah `Sigil.exe`:
+Lagu dari YouTube dan SoundCloud butuh yt-dlp, ffmpeg, dan Node.js. Sigil bisa mendownload yang belum ada (paling banyak 119 MB): tekan tombol Download yang muncul saat memutar lagu, atau buka Settings, Storage.
 
-    scoop install yt-dlp ffmpeg nodejs
+File-nya masuk ke folder `tools` di sebelah `Sigil.exe` setelah SHA-256-nya dicek. Sumbernya [yt-dlp](https://github.com/yt-dlp/yt-dlp), [ffmpeg dari Shaka Project](https://github.com/shaka-project/static-ffmpeg-binaries), dan [Node.js](https://nodejs.org). Kalau program itu sudah ada di PATH, Sigil memakainya.
+
+Kalau lagu tiba-tiba gagal dimuat, tekan Update yt-dlp di halaman yang sama.
 
 ## Update
 

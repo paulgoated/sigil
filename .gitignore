@@ -2,6 +2,7 @@
 /dist/
 /data/
 /cache/
+/tools/
 *.exe
 __pycache__/
 

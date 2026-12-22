@@ -8,6 +8,7 @@ use crate::fx::{EQ_FREQS, FxSettings, PRESETS};
 use crate::icons::{self, Icon};
 use crate::library::Source;
 use crate::theme::{self, ON_SURFACE, white};
+use crate::tools;
 use crate::updater::{self, State};
 use crate::widgets::{self, DIM};
 
@@ -675,7 +676,9 @@ impl SigilApp {
                 divider(ui);
                 let t = crate::net::tools();
                 let found = |p: &Option<std::path::PathBuf>| p.as_ref().map_or("Not found".to_string(), |p| p.display().to_string());
-                title(ui, "Required tools", &format!("yt-dlp: {}\nffmpeg: {}\nNode: {}", found(&t.yt_dlp), found(&t.ffmpeg), if t.node { "found" } else { "not found, some YouTube songs may fail" }));
+                title(ui, "Required tools", &format!("Songs from YouTube and SoundCloud need these free programs.\nyt-dlp: {}\nffmpeg: {}\nnode: {}", found(&t.yt_dlp), found(&t.ffmpeg), found(&t.node)));
+                let action = tools_button(ui, &self.tools);
+                self.actions.extend(action);
                 divider(ui);
                 title(ui, "Music folder", "Folders scanned for FLAC, WAV, MP3, OGG and M4A files.");
                 for folder in self.store.folders.clone() {
@@ -737,8 +740,7 @@ impl SigilApp {
             State::Available(r) => format!("Version {} is available ({:.0} MB).", r.version, r.size as f64 / 1_048_576.0),
             State::Downloading(r) => {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
-                let done = updater::DOWNLOADED.load(std::sync::atomic::Ordering::Relaxed);
-                format!("Downloading {}: {}%", r.version, done * 100 / r.size.max(1))
+                format!("Downloading {}: {}%", r.version, updater::PROGRESS.percent().unwrap_or(0))
             }
             State::Installed(v) => format!("Version {v} is installed. Restart Sigil to use it."),
             State::Failed(e) => format!("Update failed: {e}"),
@@ -770,6 +772,33 @@ impl SigilApp {
 }
 
 // --------------------------------------------------------------- helpers
+
+/// The button that downloads the tools this PC does not have, or how far that is.
+pub fn tools_button(ui: &mut Ui, state: &tools::State) -> Option<Action> {
+    if let tools::State::Installing(what) = state {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+        let percent = tools::PROGRESS.percent().unwrap_or(0);
+        ui.label(format!("Installing {what}: {percent}%"));
+        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
+        ui.painter().rect_filled(bar, 2, white(0.12));
+        ui.painter().rect_filled(bar.with_max_x(egui::lerp(bar.x_range(), percent as f32 / 100.0)), 2, theme::accent());
+        return None;
+    }
+    if let tools::State::Failed(e) = state {
+        ui.label(RichText::new(format!("The download failed. {e}")).color(theme::ERROR));
+    }
+    let missing = tools::missing();
+    if !missing.is_empty() {
+        let label = RichText::new(format!("Download {}", tools::describe(&missing))).font(theme::semibold(14.0)).color(Color32::from_rgb(0x1A, 0x12, 0x3A));
+        return ui.add(egui::Button::new(label).fill(theme::accent())).clicked().then_some(Action::InstallTools(missing));
+    }
+    if tools::own_yt_dlp() {
+        ui.label(RichText::new("YouTube changes often. When songs stop loading, update yt-dlp.").font(theme::regular(12.5)).color(DIM));
+        let list = vec![&tools::YT_DLP];
+        return ui.button(format!("Update {}", tools::describe(&list))).clicked().then_some(Action::InstallTools(list));
+    }
+    None
+}
 
 fn title(ui: &mut Ui, name: &str, desc: &str) {
     ui.add_space(6.0);

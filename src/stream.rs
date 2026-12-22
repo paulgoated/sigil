@@ -58,15 +58,7 @@ pub struct Download {
 /// the same drive; %LOCALAPPDATA%\sigil\cache when that folder cannot be made.
 pub fn cache_dir() -> PathBuf {
     static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    DIR.get_or_init(|| {
-        let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("cache")));
-        if let Some(dir) = beside.filter(|d| std::fs::create_dir_all(d).is_ok()) {
-            return dir;
-        }
-        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-        base.join("sigil").join("cache")
-    })
-    .clone()
+    DIR.get_or_init(|| net::own_dir("cache")).clone()
 }
 
 fn cache_file(key: &Path) -> PathBuf {
@@ -251,7 +243,8 @@ impl PcmStream {
 
     fn start(&mut self, at: Duration) -> Result<(), String> {
         self.kill();
-        let ffmpeg = net::tools().ffmpeg.as_ref().ok_or("ffmpeg not found. Install it (scoop install ffmpeg).")?;
+        let tools = net::tools();
+        let ffmpeg = tools.ffmpeg.as_ref().ok_or(net::TOOLS_MISSING)?;
         let done = self.state.done.load(Ordering::Acquire) && self.state.error().is_none();
         // A finished download is read straight from the cache, so ffmpeg can seek in it.
         let input = if done && self.final_file.is_file() { Some(self.final_file.clone()) } else { None };

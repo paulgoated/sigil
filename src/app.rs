@@ -16,6 +16,7 @@ use crate::vibe;
 use crate::lyrics::Lyrics;
 use crate::online::{self, Hit, Imported};
 use crate::store::Store;
+use crate::tools;
 use crate::updater;
 use crate::stream::{self, Download, PcmStream};
 
@@ -106,6 +107,8 @@ pub enum Modal {
     Import { url: String, busy: bool, error: Option<String> },
     NewPlaylist { name: String, add: Option<usize> },
     Rename { id: u64, name: String },
+    /// Offers to download the missing tools, then plays this queue position.
+    Tools { pos: usize },
 }
 
 /// A library folder, shown as a playlist.
@@ -127,6 +130,8 @@ enum Job {
     /// `quiet` checks (at start) only speak up when there is something new.
     UpdateCheck { quiet: bool, result: Result<Option<updater::Release>, String> },
     UpdateInstalled(Result<String, String>),
+    /// What the tool installer does now; `Idle` when it is done.
+    Tools(tools::State),
     Mixes { day: i64, mixes: Vec<(Vec<String>, Vec<Hit>)> },
     /// Similar songs for the end of the queue; `from` is (current song, queue length) when asked.
     Autoplay { from: (usize, usize), hits: Vec<Hit> },
@@ -189,6 +194,7 @@ pub enum Action {
     ClearCache,
     CheckUpdate,
     InstallUpdate(updater::Release),
+    InstallTools(Vec<&'static tools::Tool>),
     RestartForUpdate,
     Toast(String),
     RefreshMixes,
@@ -282,6 +288,7 @@ pub struct SigilApp {
     pub lastfm_busy: bool,
     pub lastfm_status: Option<String>,
     pub update: updater::State,
+    pub tools: tools::State,
     last_time: f64,
 
     pub actions: Vec<Action>,
@@ -397,6 +404,7 @@ impl SigilApp {
             lastfm_busy: false,
             lastfm_status: None,
             update: updater::State::Idle,
+            tools: tools::State::Idle,
             last_time: 0.0,
             actions: Vec::new(),
         };
@@ -907,6 +915,25 @@ impl SigilApp {
                         Err(e) => updater::State::Failed(e),
                     }
                 }
+                Job::Tools(state) => {
+                    self.tools = state;
+                    if matches!(self.tools, tools::State::Idle) {
+                        self.error = None;
+                        self.toast("The tools are ready", ctx);
+                        // Go on with what was waiting for them.
+                        match &self.modal {
+                            Some(Modal::Tools { pos }) => {
+                                let pos = *pos;
+                                self.modal = None;
+                                self.play_pos(pos);
+                            }
+                            Some(Modal::Import { url, error: Some(e), .. }) if e == crate::net::TOOLS_MISSING => {
+                                self.actions.push(Action::Import(url.trim().to_string()));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
             }
         }
     }
@@ -940,11 +967,26 @@ impl SigilApp {
             .unwrap_or(0.0)
     }
 
+    /// False when the song at `pos` of the queue needs tools that are not there.
+    fn can_play(&self, pos: usize) -> bool {
+        let streamed = self.queue.get(pos).is_some_and(|&s| self.songs[s].remote.is_some());
+        !streamed || crate::net::tools().can_stream()
+    }
+
     fn play_pos(&mut self, pos: usize) {
         let Some(engine) = &self.engine else { return };
         let Some(&song) = self.queue.get(pos) else { return };
         let track = self.songs[song].clone();
         self.pending = None;
+        if !self.can_play(pos) {
+            if engine.is_finished() {
+                // Or the queue would try this song again on every frame.
+                engine.pause();
+            }
+            self.error = Some(crate::net::TOOLS_MISSING.into());
+            self.modal.get_or_insert(Modal::Tools { pos });
+            return;
+        }
         match &track.remote {
             None => {
                 if let Err(e) = engine.load(&track.path) {
@@ -953,10 +995,6 @@ impl SigilApp {
                 }
             }
             Some(remote) => {
-                if crate::net::tools().ffmpeg.is_none() || crate::net::tools().yt_dlp.is_none() {
-                    self.error = Some("Streaming needs yt-dlp and ffmpeg (scoop install yt-dlp ffmpeg).".into());
-                    return;
-                }
                 engine.handoff();
                 let reuse = self
                     .downloads
@@ -1310,7 +1348,7 @@ impl SigilApp {
                 let dur = self.current_track().and_then(|t| t.duration).map_or(0.0, |d| d.as_secs_f32());
                 let left = dur - self.position();
                 if dur > cf * 3.0 && left > 0.0 && left <= cf * self.store.fx.rate() {
-                    if let Some(n) = self.following() {
+                    if let Some(n) = self.following().filter(|&n| self.can_play(n)) {
                         self.play_pos(n);
                     }
                 }
@@ -1629,6 +1667,18 @@ impl SigilApp {
                         let result = updater::install(&release).map(|()| release.version);
                         let _ = tx.send(Job::UpdateInstalled(result));
                         ctx.request_repaint();
+                    });
+                }
+                Action::InstallTools(list) => {
+                    self.tools = tools::State::Installing(String::new());
+                    let (tx, ctx) = (self.jobs_tx.clone(), ctx.clone());
+                    std::thread::spawn(move || {
+                        let send = |state| {
+                            let _ = tx.send(Job::Tools(state));
+                            ctx.request_repaint();
+                        };
+                        let result = tools::install(&list, |step| send(tools::State::Installing(step)));
+                        send(result.map_or_else(tools::State::Failed, |()| tools::State::Idle));
                     });
                 }
                 Action::RestartForUpdate => {
