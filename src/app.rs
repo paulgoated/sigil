@@ -643,7 +643,7 @@ impl SigilApp {
 
     /// Autoplay: when the last song of the queue starts, fetch similar songs to follow it.
     fn update_autoplay(&mut self, ctx: &egui::Context) {
-        if !self.store.prefs.autoplay || self.autoplay_busy || self.shuffle || self.repeat != Repeat::Off {
+        if !self.store.prefs.autoplay || self.autoplay_busy || (self.shuffle && self.queue.len() > 1) || self.repeat != Repeat::Off {
             return;
         }
         let Some(pos) = self.queue_pos else { return };

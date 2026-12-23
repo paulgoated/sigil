@@ -2,7 +2,7 @@
 
 use eframe::egui::{self, Align2, Color32, CursorIcon, Id, Layout, Rect, RichText, Sense, Ui, UiBuilder, pos2, vec2};
 
-use crate::app::{Action, PAGE_BOTTOM, PAGE_X, SearchState, SearchTab, SigilApp};
+use crate::app::{Action, Repeat, PAGE_BOTTOM, PAGE_X, SearchState, SearchTab, SigilApp};
 use crate::art::{self, Side};
 use crate::icons::{self, Icon};
 use crate::library::Source;
@@ -136,7 +136,9 @@ impl SigilApp {
         }
         let q = self.search.trim().to_string();
         self.store.push_search(&q);
-        self.actions.push(Action::PlayList(list.to_vec(), i));
+        // Other results only share a word with the search. Autoplay follows with songs like this one.
+        let alone = self.search_tab != SearchTab::Library && self.store.prefs.autoplay && self.repeat == Repeat::Off;
+        self.actions.push(if alone { Action::PlayList(vec![list[i]], 0) } else { Action::PlayList(list.to_vec(), i) });
     }
 
     fn top_result(&mut self, ui: &mut Ui, r: Rect, results: &[usize]) {
