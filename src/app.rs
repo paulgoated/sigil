@@ -1316,6 +1316,11 @@ impl SigilApp {
         }
         if ctx.input(|i| i.viewport().close_requested()) && self.store.prefs.close_to_tray && !self.quitting {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if ctx.input(|i| i.viewport().minimized == Some(true)) {
+                // winit misses a window that is minimized by another program, and hiding it
+                // would then leave it 160 pixels wide and off the screen. This tells winit.
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            }
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             self.hidden = true;
         }
