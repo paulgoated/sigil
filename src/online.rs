@@ -158,7 +158,9 @@ pub struct Imported {
 
 /// Imports a playlist or album link: YouTube / YouTube Music, SoundCloud, Spotify, Deezer or Apple Music.
 pub fn import(url: &str) -> Result<Imported, String> {
+    // Links are also typed or copied without "https://".
     let url = url.trim();
+    let url = &if url.contains("://") { url.to_string() } else { format!("https://{url}") };
     if url.contains("open.spotify.com/") {
         return import_spotify(url);
     }

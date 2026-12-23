@@ -1,16 +1,22 @@
-//! Colors, fonts and text helpers matching Riff's dark Material 3 look.
+//! Colors, fonts and text helpers.
 
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Galley, Stroke,
-    text::{LayoutJob, TextWrapping},
+    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Galley, Rect, Stroke,
+    epaint::text::VariationCoords,
+    text::{LayoutJob, TextFormat, TextWrapping},
 };
 
-// Tokens from Riff's styles.css.
+pub const TEXT: Color32 = Color32::from_rgb(0xF6, 0xF4, 0xF8);
+/// Text on the light pills.
+pub const INK: Color32 = Color32::from_rgb(0x0B, 0x0A, 0x0D);
+pub const SOFT: Color32 = Color32::from_rgb(0xC9, 0xC6, 0xCF);
+pub const CARD: Color32 = Color32::from_rgb(0x17, 0x16, 0x1A);
+/// Slider tracks and chips that are off.
+pub const TRACK: Color32 = Color32::from_rgb(0x2B, 0x29, 0x30);
 pub const BG: Color32 = Color32::from_rgb(0x12, 0x12, 0x14);
-pub const PRIMARY: Color32 = Color32::from_rgb(0x52, 0x47, 0xD1);
-pub const ON_SURFACE: Color32 = Color32::from_rgb(0xE6, 0xE6, 0xE8);
+pub const ON_SURFACE: Color32 = Color32::from_rgb(0xE2, 0xDF, 0xE6);
 pub const ERROR: Color32 = Color32::from_rgb(0xF2, 0xB8, 0xB5);
 
 /// Accent choices in Settings > Appearance (violet first).
@@ -23,7 +29,19 @@ pub const ACCENTS: &[(&str, Color32)] = &[
     ("Red", Color32::from_rgb(0xF0, 0x4A, 0x4A)),
     ("Teal", Color32::from_rgb(0x2D, 0xD4, 0xBF)),
     ("White", Color32::from_rgb(0xF2, 0xF2, 0xF2)),
+    // Replaced by the color of the song that is playing.
+    ("From the cover", Color32::from_rgb(0xE6, 0xE6, 0xE8)),
 ];
+
+/// The accent that follows the cover.
+pub const FROM_COVER: usize = ACCENTS.len() - 1;
+static COVER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Tells the "From the cover" accent which color the playing song has.
+pub fn set_cover(c: Option<Color32>) {
+    let v = c.map_or(0, |c| 0xFF00_0000 | (c.r() as u32) << 16 | (c.g() as u32) << 8 | c.b() as u32);
+    COVER.store(v, std::sync::atomic::Ordering::Relaxed);
+}
 
 static ACCENT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -61,7 +79,12 @@ pub fn accent() -> Color32 {
     if let Some(c) = custom(0) {
         return c;
     }
-    ACCENTS[ACCENT.load(std::sync::atomic::Ordering::Relaxed).min(ACCENTS.len() - 1)].1
+    let i = ACCENT.load(std::sync::atomic::Ordering::Relaxed).min(ACCENTS.len() - 1);
+    let v = COVER.load(std::sync::atomic::Ordering::Relaxed);
+    if i == FROM_COVER && v != 0 {
+        return Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    }
+    ACCENTS[i].1
 }
 
 pub fn white(alpha: f32) -> Color32 {
@@ -80,9 +103,23 @@ pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
 }
 
+/// Text format with the tight letter spacing of the design; big titles are set tighter.
+pub fn format(font: FontId, color: Color32) -> TextFormat {
+    let em = if font.size >= 40.0 { -0.055 } else if font.size >= 22.0 { -0.045 } else { -0.02 };
+    TextFormat { extra_letter_spacing: em * font.size, font_id: font, color, ..Default::default() }
+}
+
+/// Like `Painter::text`, with the design's letter spacing.
+pub fn text(p: &egui::Painter, pos: egui::Pos2, align: egui::Align2, text: impl ToString, font: FontId, color: Color32) -> Rect {
+    let g = p.layout_job(LayoutJob::single_section(text.to_string(), format(font, color)));
+    let r = align.anchor_size(pos, g.size());
+    p.galley(r.min, g, color);
+    r
+}
+
 /// Single-line text cut with "…" at `max_width`.
 pub fn line(ui: &egui::Ui, text: &str, font: FontId, color: Color32, max_width: f32) -> Arc<Galley> {
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
+    let mut job = LayoutJob::single_section(text.to_owned(), format(font, color));
     job.wrap = TextWrapping {
         max_width: max_width.max(1.0),
         max_rows: 1,
@@ -92,15 +129,40 @@ pub fn line(ui: &egui::Ui, text: &str, font: FontId, color: Color32, max_width: 
     ui.painter().layout_job(job)
 }
 
+/// One line as big as `max_width` allows, from `max` down to `min` points, then cut with "…".
+pub fn fit(ui: &egui::Ui, text: &str, weight: fn(f32) -> FontId, max: f32, min: f32, color: Color32, max_width: f32) -> Arc<Galley> {
+    let full = line(ui, text, weight(max), color, f32::INFINITY);
+    let size = if full.size().x > max_width { (max * max_width / full.size().x * 0.985).floor().max(min) } else { max };
+    line(ui, text, weight(size), color, max_width)
+}
+
+/// `c` with an opacity of 0..1.
+pub fn alpha(c: Color32, a: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (a * 255.0) as u8)
+}
+
+/// Dark or white, whichever reads better on `c`.
+pub fn ink_on(c: Color32) -> Color32 {
+    let luma = c.r() as f32 * 0.30 + c.g() as f32 * 0.59 + c.b() as f32 * 0.11;
+    if luma > 130.0 { INK } else { TEXT }
+}
+
+/// Fill of the cards.
+pub fn card() -> Color32 {
+    glass(surface(CARD, 0))
+}
+
 pub fn apply(ctx: &egui::Context) {
     install_fonts(ctx);
+    crate::icons::load(ctx);
+    crate::art::load(ctx);
 
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG;
-    v.window_fill = Color32::from_rgb(0x1E, 0x1F, 0x22);
+    v.window_fill = Color32::from_rgb(0x1F, 0x1D, 0x23);
     v.extreme_bg_color = Color32::TRANSPARENT;
     v.override_text_color = Some(ON_SURFACE);
-    v.selection.bg_fill = PRIMARY;
+    v.selection.bg_fill = white(0.22);
     v.selection.stroke = Stroke::new(1.0, ON_SURFACE);
     v.text_cursor.stroke = Stroke::new(1.5, ON_SURFACE);
     for w in [
@@ -110,35 +172,28 @@ pub fn apply(ctx: &egui::Context) {
         &mut v.widgets.active,
         &mut v.widgets.open,
     ] {
-        w.corner_radius = CornerRadius::same(10);
+        w.corner_radius = CornerRadius::same(14);
         w.bg_stroke = Stroke::NONE;
     }
     ctx.set_visuals(v);
 }
 
-/// Riff uses Google Sans; Segoe UI is the closest font every Windows install has.
-/// Missing files fall back to egui's built-in font.
+/// Inter in three weights from one variable file; characters it lacks fall back to egui's
+/// font and then to a Windows font that eframe loads on demand.
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     let defaults = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-
-    let dir = std::path::Path::new(r"C:\Windows\Fonts");
-    let mut family = |name: &str, file: &str, family: FontFamily| {
-        let mut list = Vec::new();
-        if let Ok(bytes) = std::fs::read(dir.join(file)) {
-            fonts.font_data.insert(name.to_owned(), Arc::new(FontData::from_owned(bytes)));
-            list.push(name.to_owned());
-        }
-        list.extend(defaults.iter().cloned());
-        fonts.families.insert(family, list);
-    };
-    family("segoe", "segoeui.ttf", FontFamily::Proportional);
-    family("segoe-semibold", "seguisb.ttf", FontFamily::Name("semibold".into()));
-    family("segoe-bold", "segoeuib.ttf", FontFamily::Name("bold".into()));
-
-    // Symbols and Chinese, Japanese and Korean text: eframe's system font
-    // provider loads a Windows font on demand when a character is missing.
-
+    let weights = [
+        ("inter", 550.0, FontFamily::Proportional),
+        ("inter-semibold", 600.0, FontFamily::Name("semibold".into())),
+        ("inter-bold", 700.0, FontFamily::Name("bold".into())),
+    ];
+    for (name, weight, family) in weights {
+        let mut data = FontData::from_static(include_bytes!("../assets/ui/Inter.ttf"));
+        data.tweak.coords = VariationCoords::new([(b"wght", weight)]);
+        fonts.font_data.insert(name.to_owned(), Arc::new(data));
+        fonts.families.insert(family, std::iter::once(name.to_owned()).chain(defaults.iter().cloned()).collect());
+    }
     ctx.set_fonts(fonts);
 }
 

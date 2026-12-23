@@ -1,16 +1,18 @@
-//! Left panel: "Your Library" with Liked songs and one playlist per folder.
+//! The rail on the left: Home, Search, the library, and the settings button.
 
 use std::path::PathBuf;
 
-use eframe::egui::{self, Align2, Color32, Id, Rect, Sense, Ui, UiBuilder, ViewportCommand, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, Id, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 
-use crate::app::{Action, AudioTab, Overlay, Page, RightView, SigilApp};
+use crate::app::{Action, Modal, Page, SigilApp};
+use crate::art;
 use crate::icons::{self, Icon};
-use crate::theme::{self, ON_SURFACE, white};
+use crate::theme::{self, SOFT, TEXT, white};
+use crate::updater::State;
 use crate::widgets::{self, DIM};
 
-pub const PANEL: Color32 = Color32::from_rgb(0x12, 0x12, 0x12);
-const ROW_H: f32 = 51.0;
+const ROW_H: f32 = 56.0;
+const RADIUS: u8 = 30;
 
 enum Entry {
     Liked(usize),
@@ -18,34 +20,130 @@ enum Entry {
     Pinned(usize, usize),
     Mix { index: usize, name: String, artists: String, first: Option<usize> },
     Saved { id: u64, name: String, count: usize, first: Option<usize> },
-    Folder { folder: PathBuf, name: String, count: usize, first: Option<usize>, scanning: bool },
+    Folder { folder: PathBuf, name: String, count: usize, scanning: bool },
 }
 
 impl SigilApp {
     pub fn left_panel(&mut self, ui: &mut Ui, rect: Rect) {
         let ctx = ui.ctx().clone();
-        ui.painter().rect_filled(rect, 10, crate::theme::glass(crate::theme::surface(PANEL, 0)));
+        let fill = theme::alpha(theme::surface(Color32::from_rgb(0x11, 0x10, 0x14), 0), 0.84);
+        ui.painter().rect(rect, RADIUS, fill, Stroke::new(1.0, white(0.07)), StrokeKind::Inside);
+        // Keeps clicks from reaching the page below; the top part moves the window.
+        ui.interact(rect, Id::unique("rail"), Sense::click());
+        let head = Rect::from_min_size(rect.min, vec2(rect.width(), 62.0));
+        self.window_drag(ui, head, "rail_drag");
 
-        // Header doubles as a window drag handle (Riff's window has no OS title bar).
-        let header = Rect::from_min_size(rect.min, vec2(rect.width(), 40.0));
-        let drag = ui.interact(header, Id::unique("left_drag"), Sense::click_and_drag());
-        if drag.drag_started() {
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        art::mark(ui.painter(), Rect::from_min_size(rect.min + vec2(16.0, 14.0), vec2(40.0, 40.0)));
+        theme::text(ui.painter(), pos2(rect.left() + 64.0, rect.top() + 34.0), Align2::LEFT_CENTER, "Sigil", theme::bold(23.0), TEXT);
+        for (dx, id, icon, tip, on, action) in [
+            (62.0, "nav_back", Icon::Back, "Back", self.can_go_back(), Action::Back),
+            (30.0, "nav_fwd", Icon::Forward, "Forward", self.can_go_forward(), Action::Forward),
+        ] {
+            let r = Rect::from_center_size(pos2(rect.right() - dx, rect.top() + 34.0), vec2(32.0, 32.0));
+            if widgets::icon_button(ui, r, id, icon, 0.56, false, on).on_hover_text(tip).clicked() {
+                self.actions.push(action);
+            }
         }
 
-        let p = ui.painter();
-        let hy = rect.top() + 18.0;
-        icons::paint(p, Rect::from_center_size(pos2(rect.left() + 20.0, hy), vec2(16.0, 16.0)), Icon::LibraryBox, ON_SURFACE);
-        p.text(pos2(rect.left() + 34.0, hy), Align2::LEFT_CENTER, "Your Library", theme::bold(16.5), ON_SURFACE);
+        let inner = rect.shrink(10.0);
+        let mut y = rect.top() + 64.0;
+        for (page, icon, on_icon, label) in [(Page::Home, Icon::Home, Icon::HomeFilled, "Home"), (Page::Search, Icon::Search, Icon::SearchFilled, "Search")] {
+            let r = Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), 46.0));
+            if self.nav_row(ui, r, label, if self.page == page { on_icon } else { icon }, self.page == page, Color32::TRANSPARENT).clicked() {
+                if page == Page::Search {
+                    self.focus_search(&ctx);
+                }
+                self.actions.push(Action::Navigate(page));
+            }
+            y += 48.0;
+        }
 
-        let create = Rect::from_min_size(pos2(rect.right() - 92.0, hy - 13.0), vec2(80.0, 26.0));
-        let create_resp = widgets::area_button(ui, create, "create", 13, white(0.12), white(0.18));
-        egui::Popup::menu(&create_resp).frame(widgets::menu_frame()).width(214.0).show(|ui| {
+        self.library_header(ui, Rect::from_min_size(pos2(inner.left(), y + 12.0), vec2(inner.width(), 44.0)));
+        let bottom = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 50.0), inner.max);
+        let list = Rect::from_min_max(pos2(inner.left(), y + 60.0), pos2(inner.right(), bottom.top() - 8.0));
+
+        let entries = self.library_entries();
+        let mut child = ui.new_child(UiBuilder::new().max_rect(list));
+        child.set_clip_rect(list);
+        child.spacing_mut().item_spacing.y = 0.0;
+        egui::ScrollArea::vertical().id_salt("lib_scroll").auto_shrink([false, false]).show_viewport(&mut child, |ui, viewport| {
+            ui.set_height(entries.len() as f32 * ROW_H);
+            let top = ui.min_rect().top();
+            let first = (viewport.top() / ROW_H).floor().max(0.0) as usize;
+            let last = ((viewport.bottom() / ROW_H).ceil().max(0.0) as usize).min(entries.len());
+            for (i, entry) in entries.iter().enumerate().take(last).skip(first) {
+                let row = Rect::from_min_size(pos2(list.left(), top + i as f32 * ROW_H), vec2(list.width(), ROW_H - 2.0));
+                self.library_row(ui, row, entry);
+            }
+        });
+
+        let on = self.page == Page::Settings;
+        if self.nav_row(ui, bottom, "Settings and audio", Icon::Settings, on, white(0.05)).clicked() {
+            self.actions.push(Action::Navigate(Page::Settings));
+        }
+        // What needs attention there: a running sleep timer or an update.
+        let at = pos2(bottom.right() - 14.0, bottom.center().y);
+        if let Some(sl) = self.sleep {
+            let left = if sl.track_end { "1 song".to_string() } else { format!("{:.0}m", ((sl.until - self.now()) / 60.0).ceil().max(0.0)) };
+            theme::text(ui.painter(), at, Align2::RIGHT_CENTER, left, theme::semibold(12.5), theme::accent());
+        } else if matches!(self.update, State::Available(_) | State::Installed(_)) {
+            ui.painter().circle_filled(at - vec2(4.0, 0.0), 4.0, theme::accent());
+        }
+    }
+
+    fn nav_row(&mut self, ui: &mut Ui, r: Rect, label: &str, icon: Icon, on: bool, fill: Color32) -> egui::Response {
+        let radius = (r.height() / 2.0) as u8;
+        let resp = widgets::area_button(ui, r, ("nav", label), radius, if on { white(0.13) } else { fill }, white(if on { 0.16 } else { 0.08 }));
+        let c = if on || resp.hovered() { Color32::WHITE } else { SOFT };
+        icons::paint(ui.painter(), Rect::from_center_size(pos2(r.left() + 25.0, r.center().y), vec2(22.0, 22.0)), icon, c);
+        theme::text(ui.painter(), pos2(r.left() + 48.0, r.center().y), Align2::LEFT_CENTER, label, theme::semibold(if label.len() > 10 { 15.0 } else { 16.0 }), c);
+        resp
+    }
+
+    /// "Library" with its search, sort and create buttons.
+    fn library_header(&mut self, ui: &mut Ui, r: Rect) {
+        let slot = |i: f32| Rect::from_center_size(pos2(r.right() - 18.0 - i * 38.0, r.center().y), vec2(38.0, 38.0));
+        let searching = self.lib_search.is_some();
+        if let Some(query) = &mut self.lib_search {
+            let field = Rect::from_min_max(pos2(r.left() + 4.0, r.top() + 3.0), pos2(slot(1.0).right(), r.bottom() - 3.0));
+            ui.painter().rect_filled(field, 19, white(0.09));
+            let mut child = ui.new_child(UiBuilder::new().max_rect(field.shrink2(vec2(14.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            child.add(
+                egui::TextEdit::singleline(query)
+                    .id(Id::unique("lib_search_field"))
+                    .frame(egui::Frame::NONE)
+                    .font(theme::semibold(14.0))
+                    .hint_text(egui::RichText::new("Search in library").color(DIM))
+                    .desired_width(f32::INFINITY),
+            );
+        } else {
+            theme::text(ui.painter(), pos2(r.left() + 14.0, r.center().y), Align2::LEFT_CENTER, "Library", theme::semibold(16.0), TEXT);
+            let tip = if self.store.sort_alphabetical { "Sorted A to Z. Click for recently added." } else { "Recently added first. Click for A to Z." };
+            if widgets::icon_button(ui, slot(1.0), "lib_sort", Icon::Sort, 0.47, false, true).on_hover_text(tip).clicked() {
+                self.store.sort_alphabetical = !self.store.sort_alphabetical;
+                self.actions.push(Action::Save);
+            }
+        }
+        let at = if searching { slot(0.0) } else { slot(2.0) };
+        if widgets::icon_button(ui, at, "lib_search", if searching { Icon::Close } else { Icon::Search }, 0.47, false, true).on_hover_text(if searching { "Close the search" } else { "Search in library" }).clicked() {
+            self.lib_search = if searching { None } else { Some(String::new()) };
+            if !searching {
+                ui.ctx().memory_mut(|m| m.request_focus(Id::unique("lib_search_field")));
+            }
+        }
+        if searching {
+            return;
+        }
+        let create = widgets::icon_button(ui, slot(0.0), "create", Icon::Plus, 0.52, false, true).on_hover_text("Create or import a playlist");
+        egui::Popup::menu(&create).frame(widgets::menu_frame()).width(214.0).show(|ui| {
             if widgets::menu_item(ui, Icon::Note, "Create playlist") {
-                self.actions.push(Action::OpenModal(crate::app::Modal::NewPlaylist { name: String::new(), add: None }));
+                self.actions.push(Action::OpenModal(Modal::NewPlaylist { name: String::new(), add: None }));
             }
             if widgets::menu_item(ui, Icon::Download, "Import playlist") {
-                self.actions.push(Action::OpenModal(crate::app::Modal::Import { url: String::new(), busy: false, error: None }));
+                self.actions.push(Action::OpenModal(Modal::Import { url: String::new(), busy: false, error: None }));
+            }
+            if widgets::menu_item(ui, Icon::Folder, "Add a music folder") {
+                self.actions.push(Action::AddFolder);
             }
             if let Some(song) = self.current() {
                 let pinned = self.store.pinned.contains(&self.songs[song].path);
@@ -54,79 +152,6 @@ impl SigilApp {
                 }
             }
         });
-        let p = ui.painter();
-        let plus = Rect::from_center_size(pos2(create.left() + 17.0, create.center().y), vec2(14.0, 14.0));
-        p.circle_filled(plus.center(), 7.0, ON_SURFACE);
-        icons::paint(p, plus.shrink(2.5), Icon::Plus, Color32::BLACK);
-        p.text(pos2(create.left() + 29.0, create.center().y), Align2::LEFT_CENTER, "Create", theme::semibold(14.0), ON_SURFACE);
-
-        // Search + sort row.
-        let ry = rect.top() + 56.0;
-        let search_btn = Rect::from_center_size(pos2(rect.left() + 24.0, ry), vec2(26.0, 26.0));
-        let searching = self.lib_search.is_some();
-        if widgets::icon_button(ui, search_btn, "lib_search", Icon::Search, 0.78, searching, true).clicked() {
-            self.lib_search = if searching { None } else { Some(String::new()) };
-            if !searching {
-                ctx.memory_mut(|m| m.request_focus(Id::unique("lib_search_field")));
-            }
-        }
-
-        let sort_label = if self.store.sort_alphabetical { "Alphabetical" } else { "Recently added" };
-        let g = theme::line(ui, sort_label, theme::semibold(13.0), ON_SURFACE, 200.0);
-        let sort = Rect::from_min_max(pos2(rect.right() - 30.0 - g.size().x, ry - 12.0), pos2(rect.right() - 10.0, ry + 12.0));
-        let resp = ui.interact(sort, Id::unique("lib_sort"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        let color = if resp.hovered() { Color32::WHITE } else { ON_SURFACE };
-        ui.painter().galley(pos2(sort.left(), ry - g.size().y / 2.0), g, color);
-        icons::paint(ui.painter(), Rect::from_center_size(pos2(sort.right() - 8.0, ry), vec2(13.0, 13.0)), Icon::Sort, color);
-        if resp.clicked() {
-            self.store.sort_alphabetical = !self.store.sort_alphabetical;
-        }
-
-        if let Some(query) = &mut self.lib_search {
-            let field = Rect::from_min_max(pos2(search_btn.right() + 6.0, ry - 14.0), pos2(sort.left() - 10.0, ry + 14.0));
-            ui.painter().rect_filled(field, 6, white(0.08));
-            let mut child = ui.new_child(UiBuilder::new().max_rect(field.shrink2(vec2(8.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
-            child.add(
-                egui::TextEdit::singleline(query)
-                    .id(Id::unique("lib_search_field"))
-                    .frame(egui::Frame::NONE)
-                    .font(theme::regular(13.5))
-                    .hint_text(egui::RichText::new("Search in Your Library").color(DIM))
-                    .desired_width(f32::INFINITY),
-            );
-        }
-
-        // Entries.
-        let entries = self.library_entries();
-        let list = Rect::from_min_max(pos2(rect.left(), rect.top() + 78.0), pos2(rect.right(), rect.bottom() - 52.0));
-        let mut child = ui.new_child(UiBuilder::new().max_rect(list));
-        child.set_clip_rect(list);
-        egui::ScrollArea::vertical().id_salt("lib_scroll").auto_shrink([false, false]).show(&mut child, |ui| {
-            for entry in &entries {
-                let (row, _) = ui.allocate_exact_size(vec2(list.width(), ROW_H), Sense::hover());
-                let row = row.shrink2(vec2(8.0, 1.0));
-                self.library_row(ui, row, entry);
-            }
-        });
-
-        // Bottom icons: settings and equalizer come in later stages; queue works now.
-        let by = rect.bottom() - 24.0;
-        let xs = [0.18, 0.5, 0.82].map(|f| rect.left() + rect.width() * f);
-        let settings = Rect::from_center_size(pos2(xs[0], by), vec2(26.0, 26.0));
-        if widgets::icon_button(ui, settings, "settings", Icon::Settings, 0.78, self.overlay == Overlay::Settings, true).on_hover_text("Settings").clicked() {
-            self.toggle_overlay(Overlay::Settings);
-        }
-        let eq = Rect::from_center_size(pos2(xs[1], by), vec2(26.0, 26.0));
-        self.audio_toggles.push(eq);
-        if widgets::icon_button(ui, eq, "eq", Icon::Sliders, 0.78, self.overlay == Overlay::Audio, true).on_hover_text("Audio").clicked() {
-            self.audio_tab = AudioTab::Eq;
-            self.toggle_overlay(Overlay::Audio);
-        }
-        let queue = Rect::from_center_size(pos2(xs[2], by), vec2(26.0, 26.0));
-        let queue_open = self.store.right_panel && self.right_view == RightView::Queue;
-        if widgets::icon_button(ui, queue, "left_queue", Icon::Queue, 0.78, queue_open, true).on_hover_text("Queue").clicked() {
-            self.actions.push(Action::ShowRight(RightView::Queue));
-        }
     }
 
     fn library_entries(&mut self) -> Vec<Entry> {
@@ -139,7 +164,6 @@ impl SigilApp {
                 folder: p.folder.clone(),
                 name: p.name.clone(),
                 count: p.tracks.len(),
-                first: p.tracks.first().copied(),
                 scanning: p.scanning,
             })
             .collect();
@@ -163,7 +187,7 @@ impl SigilApp {
             folders.reverse();
         }
 
-        // Liked songs stays pinned on top, like in Riff.
+        // Liked songs stays on top.
         let mut entries = Vec::new();
         if filter.is_empty() || "liked songs".contains(&filter) {
             entries.push(Entry::Liked(self.liked_songs().len()));
@@ -196,53 +220,33 @@ impl SigilApp {
             Entry::Saved { id, .. } => (format!("pl{id}"), Page::Playlist(*id)),
             Entry::Mix { index, .. } => (format!("mix{index}"), Page::Mix(*index)),
         };
-        let active = self.search.trim().is_empty() && self.page == page;
-        let resp = ui.interact(row, Id::unique(("lib_row", &id)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        if active {
-            ui.painter().rect_filled(row, 6, white(0.08));
-        } else if resp.hovered() {
-            ui.painter().rect_filled(row, 6, white(0.05));
-        }
-
-        let thumb = Rect::from_center_size(pos2(row.left() + 27.0, row.center().y), vec2(38.0, 38.0));
-        let text_x = thumb.right() + 9.0;
-        let text_w = row.right() - text_x - 8.0;
-
+        let active = self.page == page;
+        let resp = widgets::area_button(ui, row, ("lib_row", &id), 16, if active { white(0.13) } else { Color32::TRANSPARENT }, white(if active { 0.16 } else { 0.07 }));
+        let thumb = thumb(row);
+        let cover = |app: &mut Self, first: &Option<usize>| first.and_then(|i| app.cover(&ctx, i));
         let (name, sub) = match entry {
             Entry::Pinned(..) => unreachable!(),
             Entry::Liked(n) => {
-                widgets::liked_tile(ui.painter(), thumb, 4);
-                ("Liked songs".to_string(), format!("{n} song{}", if *n == 1 { "" } else { "s" }))
+                widgets::liked_tile(ui.painter(), thumb, 11);
+                ("Liked songs".to_string(), format!("{n} track{}", if *n == 1 { "" } else { "s" }))
             }
-            Entry::Mix { index, name, artists, first } => {
-                let cover = first.and_then(|i| self.cover(&ctx, i));
-                widgets::mix_tile(ui, thumb, cover.as_ref(), *index, name, 4);
-                (name.clone(), format!("Mix \u{2022} {artists}"))
+            Entry::Mix { name, artists, first, .. } => {
+                let c = cover(self, first);
+                widgets::paint_cover(ui, thumb, c.as_ref(), 11);
+                (name.clone(), artists.clone())
             }
             Entry::Saved { name, count, first, .. } => {
-                let cover = first.and_then(|i| self.cover(&ctx, i));
-                widgets::paint_cover(ui, thumb, cover.as_ref(), 4);
-                (name.clone(), format!("Playlist \u{2022} {count} songs"))
+                let c = cover(self, first);
+                widgets::paint_cover(ui, thumb, c.as_ref(), 11);
+                (name.clone(), format!("Playlist \u{00B7} {count} song{}", if *count == 1 { "" } else { "s" }))
             }
-            Entry::Folder { name, count, first, scanning, .. } => {
-                let cover = first.and_then(|i| self.cover(&ctx, i));
-                widgets::paint_cover(ui, thumb, cover.as_ref(), 4);
-                let sub = if *scanning { "Scanning…".to_string() } else { format!("{count} tracks") };
-                (name.clone(), sub)
+            Entry::Folder { name, count, scanning, .. } => {
+                ui.painter().rect_filled(thumb, 11, theme::TRACK);
+                icons::paint(ui.painter(), thumb.shrink(10.0), Icon::Folder, SOFT);
+                (name.clone(), if *scanning { "Scanning\u{2026}".to_string() } else { format!("Folder \u{00B7} {count} tracks") })
             }
         };
-
-        let name_color = if active { Color32::WHITE } else { ON_SURFACE };
-        let g = theme::line(ui, &name, theme::semibold(15.0), name_color, text_w);
-        ui.painter().galley(pos2(text_x, row.center().y - 18.0), g, name_color);
-        let mut sub_x = text_x;
-        if matches!(entry, Entry::Liked(_)) {
-            icons::paint(ui.painter(), Rect::from_center_size(pos2(text_x + 5.0, row.center().y + 9.0), vec2(10.0, 10.0)), Icon::Pin, DIM);
-            sub_x += 14.0;
-        }
-        let g = theme::line(ui, &sub, theme::regular(13.0), DIM, text_w - (sub_x - text_x));
-        ui.painter().galley(pos2(sub_x, row.center().y + 1.0), g, DIM);
-
+        row_text(ui, row, &name, &sub, TEXT, 0.0);
         if resp.clicked() {
             self.actions.push(Action::Navigate(page));
         }
@@ -251,32 +255,18 @@ impl SigilApp {
     /// A pinned song: plays on click; the X (or right-click) unpins it.
     fn pinned_row(&mut self, ui: &mut Ui, row: Rect, song: usize, pos: usize) {
         let ctx = ui.ctx().clone();
-        let resp = ui.interact(row, Id::unique(("lib_pin", song)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        let current = self.current() == Some(song);
-        if resp.hovered() {
-            ui.painter().rect_filled(row, 6, white(0.05));
-        }
-        let thumb = Rect::from_center_size(pos2(row.left() + 27.0, row.center().y), vec2(38.0, 38.0));
+        let resp = widgets::area_button(ui, row, ("lib_pin", song), 16, Color32::TRANSPARENT, white(0.07));
         let cover = self.cover(&ctx, song);
-        widgets::paint_cover(ui, thumb, cover.as_ref(), 4);
-        let text_x = thumb.right() + 9.0;
-        let text_w = row.right() - text_x - 34.0;
-        let t = self.songs[song].clone();
-        let name_color = if current { theme::accent() } else { ON_SURFACE };
-        let g = theme::line(ui, &t.title, theme::semibold(15.0), name_color, text_w);
-        ui.painter().galley(pos2(text_x, row.center().y - 18.0), g, name_color);
-        icons::paint(ui.painter(), Rect::from_center_size(pos2(text_x + 5.0, row.center().y + 9.0), vec2(10.0, 10.0)), Icon::Pin, DIM);
-        let sub = format!("Song \u{2022} {}", widgets::display_or(&t.artist, "Unknown artist"));
-        let g = theme::line(ui, &sub, theme::regular(13.0), DIM, text_w - 14.0);
-        ui.painter().galley(pos2(text_x + 14.0, row.center().y + 1.0), g, DIM);
+        widgets::paint_cover(ui, thumb(row), cover.as_ref(), 11);
+        let x = Rect::from_center_size(pos2(row.right() - 18.0, row.center().y), vec2(28.0, 28.0));
+        let hot = resp.hovered() || ui.rect_contains_pointer(x);
+        let t = &self.songs[song];
+        let color = if self.current() == Some(song) { theme::accent() } else { TEXT };
+        row_text(ui, row, &t.title, &format!("Pinned \u{00B7} {}", widgets::display_or(&t.artist, "Unknown artist")), color, if hot { 26.0 } else { 0.0 });
 
-        let x = Rect::from_center_size(pos2(row.right() - 16.0, row.center().y), vec2(24.0, 24.0));
-        let mut unpin = false;
-        if resp.hovered() || ui.rect_contains_pointer(x) {
-            unpin = widgets::icon_button(ui, x, ("unpin", song), Icon::Close, 0.6, false, true).on_hover_text("Unpin from sidebar").clicked();
-        }
+        let mut unpin = hot && widgets::icon_button(ui, x, ("unpin", song), Icon::Close, 0.55, false, true).on_hover_text("Unpin from library").clicked();
         resp.context_menu(|ui| {
-            if ui.button("Unpin from sidebar").clicked() {
+            if ui.button("Unpin from library").clicked() {
                 unpin = true;
             }
         });
@@ -287,4 +277,18 @@ impl SigilApp {
             self.actions.push(Action::PlayList(list, pos));
         }
     }
+}
+
+fn thumb(row: Rect) -> Rect {
+    Rect::from_center_size(pos2(row.left() + 28.0, row.center().y), vec2(40.0, 40.0))
+}
+
+/// Name over a smaller line, right of the thumbnail; `keep` stays free on the right.
+fn row_text(ui: &Ui, row: Rect, name: &str, sub: &str, color: Color32, keep: f32) {
+    let x = row.left() + 59.0;
+    let w = row.right() - 8.0 - keep - x;
+    let g = theme::line(ui, name, theme::semibold(14.0), color, w);
+    ui.painter().galley(pos2(x, row.center().y - 17.0), g, color);
+    let g = theme::line(ui, sub, theme::regular(12.0), DIM, w);
+    ui.painter().galley(pos2(x, row.center().y + 1.0), g, DIM);
 }

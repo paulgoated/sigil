@@ -6,9 +6,9 @@ use eframe::egui::{self, Color32, CursorIcon, Id, Mesh, Painter, Rect, Response,
 
 use crate::cover::Cover;
 use crate::icons::{self, Icon};
-use crate::theme::white;
+use crate::theme::{self, INK, TEXT, white};
 
-pub const DIM: Color32 = Color32::from_rgb(0xA7, 0xA7, 0xAA);
+pub const DIM: Color32 = Color32::from_rgb(0xA5, 0xA2, 0xAB);
 
 /// Icon-only button. `active` draws it white with a dot under it.
 pub fn icon_button(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, icon: Icon, scale: f32, active: bool, enabled: bool) -> Response {
@@ -22,7 +22,7 @@ pub fn icon_button(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt:
     };
     icons::paint(ui.painter(), Rect::from_center_size(rect.center(), rect.size() * scale), icon, color);
     // Toggle buttons (shuffle, repeat, panels) show a dot when on; hearts do not.
-    let toggle = matches!(icon, Icon::Shuffle | Icon::Repeat | Icon::RepeatOne | Icon::Queue | Icon::Sidebar | Icon::Mic | Icon::Sliders | Icon::Settings);
+    let toggle = matches!(icon, Icon::Shuffle | Icon::Repeat | Icon::RepeatOne | Icon::Queue | Icon::Lyrics);
     if active && enabled && toggle {
         ui.painter().circle_filled(pos2(rect.center().x, rect.bottom() + 1.0), 2.0, Color32::WHITE);
     }
@@ -36,9 +36,10 @@ pub fn area_button(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt:
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Thin bar slider. Returns the response and the new 0..1 value while pressed.
-pub fn thin_slider(ui: &mut Ui, bar: Rect, id: &str, value: f32, enabled: bool) -> (Response, Option<f32>) {
-    let hit = bar.expand2(vec2(6.0, 9.0));
+/// Thick rounded bar that is dragged or clicked. Returns the response and the new 0..1
+/// value while pressed.
+pub fn slider(ui: &mut Ui, bar: Rect, id: impl std::hash::Hash + std::fmt::Debug, value: f32, enabled: bool) -> (Response, Option<f32>) {
+    let hit = bar.expand2(vec2(4.0, (22.0 - bar.height() / 2.0).clamp(4.0, 12.0)));
     let resp = ui.interact(hit, Id::unique(("slider", id)), if enabled { Sense::click_and_drag() } else { Sense::hover() });
     let mut new = None;
     if enabled && (resp.dragged() || resp.is_pointer_button_down_on() || resp.clicked()) {
@@ -46,17 +47,101 @@ pub fn thin_slider(ui: &mut Ui, bar: Rect, id: &str, value: f32, enabled: bool) 
             new = Some(((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0));
         }
     }
-    let v = new.unwrap_or(value).clamp(0.0, 1.0);
     let hot = enabled && (resp.hovered() || resp.dragged());
-    let p = ui.painter();
+    let fill = if !enabled { white(0.3) } else if hot { Color32::WHITE } else { TEXT };
+    level(ui.painter(), bar, new.unwrap_or(value), white(if hot { 0.26 } else { 0.2 }), fill);
+    (if enabled { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp }, new)
+}
+
+/// The bar of `slider`: the filled part keeps the round left end at any length.
+pub fn level(p: &Painter, bar: Rect, value: f32, track: Color32, fill: Color32) {
     let r = (bar.height() / 2.0) as u8;
-    p.rect_filled(bar, r, white(0.22));
-    let fill = Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * v, bar.bottom()));
-    p.rect_filled(fill, r, if enabled { Color32::WHITE } else { white(0.3) });
-    if hot {
-        p.circle_filled(pos2(fill.right(), bar.center().y), 6.0, Color32::WHITE);
+    p.rect_filled(bar, r, track);
+    let end = bar.left() + bar.width() * value.clamp(0.0, 1.0);
+    if end > bar.left() + 0.5 {
+        let full = Rect::from_min_max(bar.min, pos2(end.max(bar.left() + bar.height()), bar.bottom()));
+        p.with_clip_rect(p.clip_rect().intersect(Rect::from_min_max(bar.min, pos2(end, bar.bottom())))).rect_filled(full, r, fill);
     }
-    (resp, new)
+}
+
+/// Round button; `fill` is its color at rest.
+pub fn round_button(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, icon: Icon, size: f32, fill: Color32, ink: Color32) -> Response {
+    let resp = ui.interact(rect, Id::unique(id), Sense::click());
+    let r = rect.width() / 2.0;
+    let light = fill.r() > 200 && fill.a() > 200;
+    ui.painter().circle_filled(rect.center(), r, if resp.hovered() && light { Color32::WHITE } else { fill });
+    if resp.hovered() && !light {
+        ui.painter().circle_filled(rect.center(), r, white(0.10));
+    }
+    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(size, size)), icon, ink);
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// The round play button, or a spinner while a song loads.
+pub fn play_button(ui: &mut Ui, rect: Rect, id: &str, playing: bool, loading: bool, enabled: bool) -> Response {
+    let resp = ui.interact(rect, Id::unique(id), if enabled { Sense::click() } else { Sense::hover() });
+    let fill = if !enabled { white(0.35) } else if resp.hovered() { Color32::WHITE } else { TEXT };
+    ui.painter().circle_filled(rect.center(), rect.width() / 2.0, fill);
+    if loading {
+        let t = ui.input(|i| i.time);
+        spinner(ui.painter(), rect.center(), rect.width() * 0.26, INK, t);
+    } else {
+        let icon = if playing { Icon::Pause } else { Icon::Play };
+        icons::paint(ui.painter(), Rect::from_center_size(rect.center(), rect.size() * 0.5), icon, INK);
+    }
+    if enabled { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp }
+}
+
+/// Width of a `big_pill` with this label.
+pub fn big_pill_width(ui: &Ui, icon: Option<Icon>, label: &str) -> f32 {
+    theme::line(ui, label, theme::semibold(17.0), TEXT, 400.0).size().x + 48.0 + if icon.is_some() { 31.0 } else { 0.0 }
+}
+
+/// Large button of the page headers; `main` is the light one.
+pub fn big_pill(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, icon: Option<Icon>, label: &str, main: bool, enabled: bool) -> Response {
+    let resp = ui.interact(rect, Id::unique(id), if enabled { Sense::click() } else { Sense::hover() });
+    let on = resp.hovered() && enabled;
+    let (fill, ink) = match (main, enabled) {
+        (true, true) => (if on { Color32::WHITE } else { TEXT }, INK),
+        (true, false) => (white(0.35), INK),
+        (false, _) => (white(if on { 0.24 } else { 0.15 }), if enabled { TEXT } else { DIM }),
+    };
+    let p = ui.painter();
+    p.rect_filled(rect, (rect.height() / 2.0) as u8, fill);
+    let g = theme::line(ui, label, theme::semibold(17.0), ink, rect.width() - 20.0);
+    let w = g.size().x + if icon.is_some() { 31.0 } else { 0.0 };
+    let mut x = rect.center().x - w / 2.0;
+    if let Some(icon) = icon {
+        icons::paint(p, Rect::from_center_size(pos2(x + 11.0, rect.center().y), vec2(22.0, 22.0)), icon, ink);
+        x += 31.0;
+    }
+    p.galley(pos2(x, rect.center().y - g.size().y / 2.0), g, ink);
+    if enabled { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp }
+}
+
+/// One switch with pills as wide as `rect` allows. Returns the option that was clicked.
+pub fn segments(ui: &mut Ui, rect: Rect, id: &str, options: &[&str], selected: usize, track: Color32) -> Option<usize> {
+    let r = (rect.height() / 2.0) as u8;
+    ui.painter().rect_filled(rect, r, track);
+    let w = rect.width() / options.len() as f32;
+    let mut picked = None;
+    for (i, name) in options.iter().enumerate() {
+        let cell = Rect::from_min_size(pos2(rect.left() + i as f32 * w, rect.top()), vec2(w, rect.height()));
+        let resp = ui.interact(cell, Id::unique((id, i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let on = i == selected;
+        if on {
+            ui.painter().rect_filled(cell, r, TEXT);
+        } else if resp.hovered() {
+            ui.painter().rect_filled(cell, r, white(0.08));
+        }
+        let c = if on { INK } else { TEXT };
+        let g = theme::fit(ui, name, theme::semibold, 14.5, 10.0, c, w - 8.0);
+        ui.painter().galley(cell.center() - g.size() / 2.0, g, c);
+        if resp.clicked() && !on {
+            picked = Some(i);
+        }
+    }
+    picked
 }
 
 pub fn paint_cover(ui: &Ui, rect: Rect, cover: Option<&Cover>, radius: u8) {
@@ -68,25 +153,15 @@ pub fn paint_cover(ui: &Ui, rect: Rect, cover: Option<&Cover>, radius: u8) {
     }
 }
 
-/// Blurred cover for carousel neighbors.
-pub fn paint_cover_blurred(ui: &Ui, rect: Rect, cover: Option<&Cover>, radius: u8) {
-    match cover {
-        Some(c) => {
-            egui::Image::new(&c.blur).corner_radius(radius).paint_at(ui, rect);
-        }
-        None => placeholder(ui.painter(), rect, radius),
-    }
-}
-
 fn placeholder(p: &Painter, rect: Rect, radius: u8) {
-    p.rect_filled(rect, radius, Color32::from_rgb(0x28, 0x28, 0x2B));
+    p.rect_filled(rect, radius, theme::TRACK);
     icons::paint(p, Rect::from_center_size(rect.center(), rect.size() * 0.4), Icon::Note, Color32::from_rgb(0x70, 0x70, 0x74));
 }
 
-/// Liked-songs tile: grey square with a white heart, like Riff.
+/// Light tile with a dark heart for Liked songs.
 pub fn liked_tile(p: &Painter, rect: Rect, radius: u8) {
-    p.rect_filled(rect, radius, Color32::from_rgb(0x3A, 0x3A, 0x3D));
-    icons::paint(p, Rect::from_center_size(rect.center(), rect.size() * 0.55), Icon::HeartFilled, Color32::WHITE);
+    p.rect_filled(rect, radius, Color32::from_rgb(0xF0, 0xEE, 0xF3));
+    icons::paint(p, Rect::from_center_size(rect.center(), rect.size() * 0.5), Icon::HeartFilled, theme::CARD);
 }
 
 /// Wave whose height swells with `level` (0..1) from the music.
@@ -101,8 +176,10 @@ pub fn wave_amp(p: &Painter, rect: Rect, color: Color32, seed: f32, level: f32) 
             + 0.18 * (t * 13.0 + seed * 2.3).sin()
             + 0.07 * (t * 29.0 + seed * 0.7).sin();
         let y = rect.bottom() - rect.height() * h.clamp(0.05, 1.0);
-        mesh.colored_vertex(pos2(x, y), color);
-        mesh.colored_vertex(pos2(x, rect.bottom()), color);
+        // Fades out towards the ends.
+        let c = color.gamma_multiply((t.min(1.0 - t) * 6.0).min(1.0));
+        mesh.colored_vertex(pos2(x, y), c);
+        mesh.colored_vertex(pos2(x, rect.bottom()), c);
     }
     for i in 0..n as u32 {
         let a = i * 2;
@@ -169,87 +246,40 @@ pub fn display_or<'a>(s: &'a str, fallback: &'a str) -> &'a str {
     if s.trim().is_empty() { fallback } else { s }
 }
 
-/// On/off switch like Riff's `effect-switch-btn`. Returns true when clicked.
+/// On/off switch. Returns true when clicked.
 pub fn switch(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, on: bool) -> bool {
     let resp = ui.interact(rect, Id::unique(("switch", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     let t = ui.ctx().animate_bool_with_time(resp.id, on, 0.15);
     let r = (rect.height() / 2.0) as u8;
-    let track = egui::lerp(egui::Rgba::from(white(0.18))..=egui::Rgba::from(Color32::WHITE), t);
+    let track = egui::lerp(egui::Rgba::from(Color32::from_rgb(0x4A, 0x48, 0x50))..=egui::Rgba::from(Color32::from_rgb(0xF0, 0xEE, 0xF3)), t);
     ui.painter().rect_filled(rect, r, Color32::from(track));
-    let knob_r = rect.height() / 2.0 - 3.0;
-    let x = egui::lerp(rect.left() + 3.0 + knob_r..=rect.right() - 3.0 - knob_r, t);
-    let knob = if on { Color32::BLACK } else { Color32::from_rgb(0xD0, 0xD0, 0xD2) };
+    let knob_r = rect.height() / 2.0 - 4.0;
+    let x = egui::lerp(rect.left() + 4.0 + knob_r..=rect.right() - 4.0 - knob_r, t);
+    let knob = if on { theme::CARD } else { Color32::from_rgb(0xD5, 0xD2, 0xDA) };
     ui.painter().circle_filled(pos2(x, rect.center().y), knob_r, knob);
     resp.clicked()
-}
-
-/// Horizontal range slider with a round thumb; `value` is 0..1.
-pub fn range(ui: &mut Ui, bar: Rect, id: impl std::hash::Hash + std::fmt::Debug, value: f32) -> (Response, Option<f32>) {
-    let hit = bar.expand2(vec2(8.0, 10.0));
-    let resp = ui.interact(hit, Id::unique(("range", id)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
-    let mut new = None;
-    if resp.dragged() || resp.is_pointer_button_down_on() || resp.clicked() {
-        if let Some(pos) = resp.interact_pointer_pos() {
-            new = Some(((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0));
-        }
-    }
-    let v = new.unwrap_or(value).clamp(0.0, 1.0);
-    let p = ui.painter();
-    let r = (bar.height() / 2.0) as u8;
-    p.rect_filled(bar, r, white(0.16));
-    let fill = Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * v, bar.bottom()));
-    p.rect_filled(fill, r, white(0.85));
-    let knob = if resp.hovered() || resp.dragged() { 7.5 } else { 6.5 };
-    p.circle_filled(pos2(fill.right(), bar.center().y), knob, Color32::WHITE);
-    (resp, new)
 }
 
 /// Pill-shaped text button; `on` draws it filled.
 pub fn pill(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, label: &str, font: egui::FontId, on: bool) -> Response {
     let (fill, hover, text) = if on {
-        (Color32::from_rgb(0xE6, 0xE6, 0xE8), Color32::WHITE, Color32::BLACK)
+        (TEXT, Color32::WHITE, INK)
     } else {
-        (white(0.07), white(0.13), Color32::WHITE)
+        (theme::TRACK, Color32::from_rgb(0x3A, 0x37, 0x41), TEXT)
     };
     let r = (rect.height() / 2.0).min(255.0) as u8;
     let resp = area_button(ui, rect, id, r, fill, hover);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, text);
+    theme::text(ui.painter(), rect.center(), egui::Align2::CENTER_CENTER, label, font, text);
     resp
 }
 
-/// Colors of the Daily Mix tiles, one per mix.
-pub const MIX_COLORS: [Color32; 6] = [
-    Color32::from_rgb(0xE9, 0x1E, 0x63),
-    Color32::from_rgb(0x1E, 0xB9, 0x54),
-    Color32::from_rgb(0x50, 0x9B, 0xF5),
-    Color32::from_rgb(0xF5, 0x9B, 0x23),
-    Color32::from_rgb(0xAF, 0x5C, 0xF5),
-    Color32::from_rgb(0x1C, 0xC8, 0xC8),
-];
-
-/// Daily Mix cover: the first song's art with a colored band and the mix name.
-pub fn mix_tile(ui: &Ui, rect: Rect, cover: Option<&Cover>, index: usize, name: &str, radius: u8) {
-    paint_cover(ui, rect, cover, radius);
-    let color = MIX_COLORS[index % MIX_COLORS.len()];
-    let p = ui.painter();
-    let band_h = (rect.height() * 0.24).max(14.0);
-    let band = Rect::from_min_max(pos2(rect.left(), rect.bottom() - band_h), rect.max);
-    p.rect_filled(band, egui::CornerRadius { nw: 0, ne: 0, sw: radius, se: radius }, color);
-    let edge = Rect::from_min_max(rect.min, pos2(rect.left() + (rect.width() * 0.035).max(3.0), band.top()));
-    p.rect_filled(edge, egui::CornerRadius { nw: radius, ne: 0, sw: 0, se: 0 }, color);
-    if rect.width() >= 60.0 {
-        let size = (band_h * 0.5).clamp(9.0, 22.0);
-        p.text(pos2(band.left() + band_h * 0.35, band.center().y), egui::Align2::LEFT_CENTER, name, crate::theme::bold(size), Color32::WHITE);
-    }
-}
-
-/// Dark rounded frame for dropdown menus, like Riff's.
+/// Dark rounded frame for dropdown menus.
 pub fn menu_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(Color32::from_rgb(0x1C, 0x1C, 0x1E))
-        .corner_radius(10)
-        .inner_margin(6)
-        .stroke(egui::Stroke::new(1.0, crate::theme::white(0.06)))
+        .fill(Color32::from_rgb(0x1F, 0x1D, 0x23))
+        .corner_radius(20)
+        .inner_margin(8)
+        .stroke(egui::Stroke::new(1.0, theme::white(0.06)))
         .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(140) })
 }
 
@@ -258,11 +288,11 @@ pub fn menu_item(ui: &mut Ui, icon: crate::icons::Icon, label: &str) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(214.0, 40.0), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     if resp.hovered() {
-        ui.painter().rect_filled(r, 7, crate::theme::white(0.07));
+        ui.painter().rect_filled(r, 14, theme::white(0.08));
     }
-    let ic = Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), vec2(16.0, 16.0));
-    crate::icons::paint(ui.painter(), ic, icon, crate::theme::white(0.85));
-    ui.painter().text(pos2(r.left() + 40.0, r.center().y), egui::Align2::LEFT_CENTER, label, crate::theme::semibold(15.5), Color32::WHITE);
+    let ic = Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), vec2(19.0, 19.0));
+    crate::icons::paint(ui.painter(), ic, icon, theme::white(0.85));
+    theme::text(ui.painter(), pos2(r.left() + 40.0, r.center().y), egui::Align2::LEFT_CENTER, label, theme::semibold(15.5), Color32::WHITE);
     if resp.clicked() {
         ui.close();
     }

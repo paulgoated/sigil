@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod art;
 mod background;
 mod cover;
 mod desktop;
@@ -11,7 +12,7 @@ mod lyrics;
 mod net;
 mod online;
 mod stream;
-mod ui_overlays;
+mod ui_settings;
 mod ui_mini;
 mod ui_pages;
 mod engine;
@@ -23,7 +24,8 @@ mod tools;
 mod ui_bottom;
 mod ui_center;
 mod ui_left;
-mod ui_right;
+mod ui_player;
+mod ui_search;
 mod ui_top;
 mod updater;
 mod vibe;
@@ -50,9 +52,4 @@ fn main() -> eframe::Result {
         }
     }
     result
-}
-
-/// Background behind floating buttons.
-pub fn left_bg() -> eframe::egui::Color32 {
-    eframe::egui::Color32::BLACK
 }

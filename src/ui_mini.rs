@@ -3,9 +3,13 @@
 use eframe::egui::{self, Align2, Color32, Id, Rect, Sense, ViewportBuilder, ViewportCommand, ViewportId, pos2, vec2};
 
 use crate::app::{Action, SigilApp};
-use crate::icons::{self, Icon};
-use crate::theme::{self, white};
+use crate::art;
+use crate::icons::Icon;
+use crate::theme::{self, TEXT};
+use crate::ui_player::SOFT_ON_COLOR;
 use crate::widgets;
+
+const RADIUS: u8 = 24;
 
 impl SigilApp {
     pub fn mini_player(&mut self, ctx: &egui::Context) {
@@ -27,75 +31,70 @@ impl SigilApp {
                 return;
             }
             let full = ui.max_rect();
-            let p = ui.painter().clone();
-            p.rect_filled(full, 14, Color32::from_rgb(0x18, 0x18, 0x18));
-            let drag = ui.interact(full, Id::unique("mini_drag"), Sense::click_and_drag());
-            if drag.drag_started() {
-                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-            }
+            let deep = self.cover_color(&ctx);
+            let fill = deep.lerp_to_gamma(Color32::BLACK, 0.18);
+            ui.painter().rect_filled(full, RADIUS, fill);
+            self.window_move(ui, full);
 
             let song = self.current();
-            let cover = song.and_then(|s| self.cover(&ctx, s));
-            let art = Rect::from_min_size(full.min + vec2(12.0, 12.0), vec2(88.0, 88.0));
-            widgets::paint_cover(ui, art, cover.as_ref(), 8);
-            let tx = art.right() + 14.0;
-            let tw = full.right() - tx - 44.0;
-            match self.current_track().cloned() {
+            let pic = Rect::from_min_size(full.min, vec2(150.0, full.height()));
+            if let Some(c) = song.and_then(|s| self.cover(&ctx, s)) {
+                let shape = egui::epaint::RectShape::filled(pic, egui::CornerRadius { nw: RADIUS, sw: RADIUS, ne: 0, se: 0 }, Color32::WHITE);
+                ui.painter().add(shape.with_texture(c.texture.id(), art::crop(pic.size(), 0.4)));
+                art::shade(ui.painter(), pic.with_max_x(pic.right() + 0.5), 0, fill, art::Side::Right, 0.5);
+            }
+            let x = pic.right() - 4.0;
+            let w = full.right() - 84.0 - x;
+            match self.current_track() {
                 Some(t) => {
-                    let g = theme::line(ui, &t.title, theme::bold(15.0), Color32::WHITE, tw);
-                    p.galley(pos2(tx, art.top() + 2.0), g, Color32::WHITE);
-                    let g = theme::line(ui, widgets::display_or(&t.artist, "Unknown artist"), theme::regular(12.5), white(0.65), tw);
-                    p.galley(pos2(tx, art.top() + 23.0), g, white(0.65));
-                    // Progress.
-                    let dur = t.duration.map_or(0.0, |d| d.as_secs_f32());
-                    let bar = Rect::from_min_size(pos2(tx, art.bottom() - 4.0), vec2(full.right() - tx - 14.0, 3.0));
-                    p.rect_filled(bar, 2, white(0.18));
-                    if dur > 0.0 {
-                        let f = (self.position() / dur).clamp(0.0, 1.0);
-                        p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * f, 3.0)), 2, Color32::WHITE);
-                    }
+                    let g = theme::line(ui, &t.title, theme::semibold(16.0), TEXT, w);
+                    ui.painter().galley(pos2(x, full.top() + 13.0), g, TEXT);
+                    let g = theme::line(ui, widgets::display_or(&t.artist, "Unknown artist"), theme::semibold(13.0), SOFT_ON_COLOR, w);
+                    ui.painter().galley(pos2(x, full.top() + 34.0), g, SOFT_ON_COLOR);
                 }
                 None => {
-                    p.text(pos2(tx, art.top() + 12.0), Align2::LEFT_CENTER, "Nothing playing", theme::bold(15.0), Color32::WHITE);
+                    theme::text(ui.painter(), pos2(full.left() + 24.0, full.top() + 26.0), Align2::LEFT_CENTER, "Nothing playing", theme::semibold(16.0), TEXT);
                 }
             }
 
-            // Controls.
-            let cy = art.top() + 60.0;
-            let buttons = [(Icon::Previous, Action::Previous, 0.0), (Icon::Next, Action::Next, 84.0)];
-            for (icon, action, dx) in buttons {
-                let r = Rect::from_center_size(pos2(tx + 14.0 + dx, cy), vec2(28.0, 28.0));
-                if widgets::icon_button(ui, r, ("mini", dx as i32), icon, 0.7, false, true).clicked() {
-                    self.actions.push(action);
-                }
+            // Previous, play, next, like, progress.
+            let cy = full.bottom() - 30.0;
+            let slot = |i: f32| Rect::from_center_size(pos2(x + 12.0 + i * 40.0, cy), vec2(40.0, 40.0));
+            if widgets::icon_button(ui, slot(0.0), "mini_prev", Icon::Previous, 0.58, true, song.is_some()).clicked() {
+                self.actions.push(Action::Previous);
             }
-            let play = Rect::from_center_size(pos2(tx + 56.0, cy), vec2(36.0, 36.0));
-            let resp = ui.interact(play, Id::unique("mini_play"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-            p.circle_filled(play.center(), 18.0, if resp.hovered() { white(0.88) } else { Color32::WHITE });
-            icons::paint(&p, play.shrink(11.0), if self.is_playing() { Icon::Pause } else { Icon::Play }, Color32::BLACK);
-            if resp.clicked() {
+            let icon = if self.is_playing() { Icon::Pause } else { Icon::Play };
+            if self.is_loading() {
+                widgets::spinner(ui.painter(), slot(1.0).center(), 10.0, TEXT, ui.input(|i| i.time));
+            } else if widgets::icon_button(ui, slot(1.0), "mini_play", icon, 0.62, true, true).clicked() {
                 self.actions.push(Action::TogglePlay);
             }
-            let liked = song.is_some_and(|s| self.store.liked.contains(&self.songs[s].path));
-            let heart = Rect::from_center_size(pos2(tx + 140.0, cy), vec2(28.0, 28.0));
-            if let Some(s) = song {
-                if widgets::icon_button(ui, heart, "mini_like", if liked { Icon::HeartFilled } else { Icon::Heart }, 0.65, liked, true).clicked() {
-                    self.actions.push(Action::ToggleLike(s));
-                }
+            if widgets::icon_button(ui, slot(2.0), "mini_next", Icon::Next, 0.58, true, song.is_some()).clicked() {
+                self.actions.push(Action::Next);
             }
+            if let Some(s) = song {
+                self.heart_button(ui, slot(2.95), "mini_like", s);
+            }
+            let bar = Rect::from_min_max(pos2(slot(3.0).right() + 6.0, cy - 3.5), pos2(full.right() - 18.0, cy + 3.5));
+            self.seek_bar(ui, bar, "mini_seek");
 
-            // Back to the big window / close.
-            let x = Rect::from_center_size(pos2(full.right() - 22.0, full.top() + 22.0), vec2(26.0, 26.0));
-            if widgets::icon_button(ui, x, "mini_close", Icon::Close, 0.6, false, true).on_hover_text("Close mini player").clicked() {
+            let close = Rect::from_center_size(pos2(full.right() - 24.0, full.top() + 26.0), vec2(32.0, 32.0));
+            if widgets::icon_button(ui, close, "mini_close", Icon::Close, 0.5, false, true).on_hover_text("Close mini player").clicked() {
                 self.mini = false;
             }
-            let big = Rect::from_center_size(pos2(x.center().x, x.center().y + 30.0), vec2(26.0, 26.0));
-            if widgets::icon_button(ui, big, "mini_big", Icon::Expand, 0.55, false, true).on_hover_text("Open Sigil").clicked() {
+            let big = Rect::from_center_size(pos2(close.center().x - 32.0, close.center().y), vec2(32.0, 32.0));
+            if widgets::icon_button(ui, big, "mini_big", Icon::Expand, 0.5, false, true).on_hover_text("Open Sigil").clicked() {
                 self.show_main(&ctx);
                 self.mini = false;
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         });
+    }
+
+    fn window_move(&self, ui: &mut egui::Ui, full: Rect) {
+        if ui.interact(full, Id::unique("mini_drag"), Sense::drag()).drag_started() {
+            ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
+        }
     }
 
     /// Brings the main window back from the tray or the taskbar.

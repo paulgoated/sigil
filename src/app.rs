@@ -20,11 +20,13 @@ use crate::tools;
 use crate::updater;
 use crate::stream::{self, Download, PcmStream};
 
-pub const BOTTOM_BAR_H: f32 = 84.0;
-pub const LEFT_W: f32 = 340.0;
-pub const RIGHT_W: f32 = 352.0;
-pub const TOP_BAR_H: f32 = 44.0;
-pub const GAP: f32 = 8.0;
+/// Space between the floating panels and the window's edge.
+pub const GAP: f32 = 16.0;
+pub const RAIL_W: f32 = 248.0;
+pub const BAR_H: f32 = 92.0;
+/// Where the pages begin, right of the rail, and what the player bar covers below them.
+pub const PAGE_X: f32 = GAP + RAIL_W + GAP;
+pub const PAGE_BOTTOM: f32 = GAP + BAR_H + GAP;
 const RESIZE_EDGE: f32 = 6.0;
 /// Wait this long after the last keystroke before searching online.
 const SEARCH_DELAY: f64 = 0.45;
@@ -36,7 +38,17 @@ pub enum Page {
     Folder(PathBuf),
     Playlist(u64),
     Mix(usize),
+    Search,
+    Settings,
+    NowPlaying,
     Lyrics,
+}
+
+impl Page {
+    /// Pages that fill the window, without the rail and the player bar.
+    fn is_full(&self) -> bool {
+        matches!(self, Page::NowPlaying | Page::Lyrics)
+    }
 }
 
 /// A "Daily Mix": songs like those of a few artists you play most (the original's buckets).
@@ -44,24 +56,6 @@ pub struct Mix {
     pub name: String,
     pub artists: String,
     pub songs: Vec<usize>,
-}
-
-/// Floating layers drawn over the main window.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Overlay {
-    None,
-    Search,
-    Audio,
-    Settings,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum AudioTab {
-    Enhance,
-    Tempo,
-    Effects,
-    Eq,
-    Sleep,
 }
 
 /// Sleep timer: pause at `until` (app clock seconds) or when the song ends.
@@ -73,9 +67,10 @@ pub struct Sleep {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum RightView {
-    NowPlaying,
-    Queue,
+pub enum PlayerTab {
+    NextUp,
+    Recent,
+    Credits,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -168,7 +163,8 @@ pub enum Action {
     AddFolder,
     RemoveFolder(PathBuf),
     SetCarousel(usize),
-    ShowRight(RightView),
+    /// Opens the Now playing page on a tab, or leaves it when it already shows that tab.
+    ShowPlayer(PlayerTab),
     ToggleMute,
     SetVolume(f32, bool),
     Seek(f32),
@@ -234,15 +230,10 @@ pub struct SigilApp {
     pub search_tab: SearchTab,
     pub lib_search: Option<String>,
     pub carousel: usize,
-    pub right_view: RightView,
+    pub player_tab: PlayerTab,
     pub modal: Option<Modal>,
-    pub overlay: Overlay,
-    pub audio_tab: AudioTab,
     pub settings_tab: usize,
     pub sleep: Option<Sleep>,
-    pub queue_recent: bool,
-    /// Buttons that toggle the Audio popup this frame (clicks on them don't close it).
-    pub audio_toggles: Vec<Rect>,
     pub mixes: Vec<Mix>,
     /// Karaoke view filling the whole Sigil window (not the screen).
     pub karaoke: bool,
@@ -304,16 +295,6 @@ pub fn now_unix() -> i64 {
 pub const LYRIC_MODES: [&str; 3] = ["Line", "Word", "Letter"];
 
 impl SigilApp {
-    /// Line -> Word -> Letter -> Line.
-    pub fn next_lyrics_mode(&mut self) {
-        self.store.prefs.lyrics_mode = (self.store.prefs.lyrics_mode + 1) % LYRIC_MODES.len() as u8;
-        self.actions.push(Action::Save);
-    }
-
-    pub fn lyrics_mode_name(&self) -> &'static str {
-        LYRIC_MODES[(self.store.prefs.lyrics_mode as usize).min(LYRIC_MODES.len() - 1)]
-    }
-
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut store = Store::load();
         if !store.prefs.save_sound {
@@ -363,14 +344,10 @@ impl SigilApp {
             search_tab: SearchTab::Online(Source::YouTube),
             lib_search: None,
             carousel: 0,
-            right_view: RightView::NowPlaying,
+            player_tab: PlayerTab::NextUp,
             modal: None,
-            overlay: Overlay::None,
-            audio_tab: AudioTab::Tempo,
             settings_tab: 0,
             sleep: None,
-            queue_recent: false,
-            audio_toggles: Vec::new(),
             mixes: Vec::new(),
             karaoke: false,
             bg: Default::default(),
@@ -763,6 +740,11 @@ impl SigilApp {
 
     pub fn is_liked(&self, song: usize) -> bool {
         self.songs.get(song).is_some_and(|t| self.store.is_liked(&t.path))
+    }
+
+    /// The sharp cover for big views, with how far it has faded in.
+    pub fn big_cover(&mut self, ctx: &egui::Context, song: usize) -> Option<(egui::TextureHandle, f32)> {
+        self.covers.big(ctx, self.songs.get(song)?)
     }
 
     pub fn cover(&mut self, ctx: &egui::Context, song: usize) -> Option<Cover> {
@@ -1255,11 +1237,9 @@ impl SigilApp {
 
     /// The song list of the page on screen.
     pub fn visible_list(&mut self) -> Vec<usize> {
-        if !self.search.trim().is_empty() {
-            return self.search_results();
-        }
         match self.page.clone() {
-            Page::Home | Page::Lyrics => self.home_items(),
+            Page::Search if !self.search.trim().is_empty() => self.search_results(),
+            Page::Home | Page::Search | Page::Settings | Page::NowPlaying | Page::Lyrics => self.home_items(),
             Page::Liked => self.liked_songs(),
             Page::Playlist(id) => self.saved_playlist(id),
             Page::Mix(i) => self.mixes.get(i).map(|m| m.songs.clone()).unwrap_or_default(),
@@ -1390,12 +1370,16 @@ impl SigilApp {
     }
 
     fn navigate(&mut self, page: Page) {
-        self.search.clear();
         if self.page != page {
             let old = std::mem::replace(&mut self.page, page);
             self.back.push(old);
             self.forward.clear();
         }
+    }
+
+    /// Closes a page that fills the window.
+    fn leave_page(&mut self) {
+        self.page = self.back.pop().unwrap_or(Page::Home);
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -1455,14 +1439,12 @@ impl SigilApp {
                     if let Some(p) = self.back.pop() {
                         let old = std::mem::replace(&mut self.page, p);
                         self.forward.push(old);
-                        self.search.clear();
                     }
                 }
                 Action::Forward => {
                     if let Some(p) = self.forward.pop() {
                         let old = std::mem::replace(&mut self.page, p);
                         self.back.push(old);
-                        self.search.clear();
                     }
                 }
                 Action::AddFolder => {
@@ -1477,14 +1459,13 @@ impl SigilApp {
                     self.drop_page(&Page::Folder(folder));
                 }
                 Action::SetCarousel(i) => self.carousel = i,
-                Action::ShowRight(view) => {
-                    if self.store.right_panel && self.right_view == view {
-                        self.store.right_panel = false;
+                Action::ShowPlayer(tab) => {
+                    if self.page == Page::NowPlaying && self.player_tab == tab {
+                        self.leave_page();
                     } else {
-                        self.right_view = view;
-                        self.store.right_panel = true;
+                        self.player_tab = tab;
+                        self.navigate(Page::NowPlaying);
                     }
-                    self.save();
                 }
                 Action::ToggleMute => {
                     self.muted = !self.muted;
@@ -1635,11 +1616,7 @@ impl SigilApp {
                 }
                 Action::ToggleLyrics => {
                     if self.page == Page::Lyrics {
-                        if let Some(p) = self.back.pop() {
-                            self.page = p;
-                        } else {
-                            self.page = Page::Home;
-                        }
+                        self.leave_page();
                     } else {
                         self.navigate(Page::Lyrics);
                     }
@@ -1715,7 +1692,6 @@ impl SigilApp {
                 }
                 Action::ToggleKaraoke => {
                     self.karaoke = !self.karaoke;
-                    self.overlay = Overlay::None;
                 }
                 Action::ToggleMini => self.mini = !self.mini,
                 Action::TogglePin(song) => {
@@ -1806,19 +1782,15 @@ impl SigilApp {
         if !typing && ctx.input(|i| i.key_pressed(Key::Space)) {
             self.actions.push(Action::TogglePlay);
         }
-        if self.overlay != Overlay::None {
-            if ctx.input(|i| i.key_pressed(Key::Escape)) {
-                self.overlay = Overlay::None;
-                ctx.memory_mut(|m| m.request_focus(Id::NULL));
-            }
-            if self.overlay == Overlay::Search {
-                return;
-            }
-        }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            self.search.clear();
+            if self.page.is_full() {
+                self.leave_page();
+            } else if self.page == Page::Search && !typing {
+                self.search.clear();
+            }
             ctx.memory_mut(|m| m.request_focus(Id::NULL));
         }
+        self.type_to_search(ctx, typing);
         if ctx.input(|i| i.modifiers.alt && i.key_pressed(Key::ArrowLeft)) {
             self.actions.push(Action::Back);
         }
@@ -1933,18 +1905,10 @@ impl eframe::App for SigilApp {
         let bg = crate::theme::base().unwrap_or(if self.store.dark_bg { crate::theme::BG } else { Color32::BLACK });
         ui.painter().rect_filled(full, 0, bg);
         self.paint_background(ui, full);
+        let vivid = self.current().and_then(|s| self.cover(&ctx, s)).map(|c| c.vivid);
+        crate::theme::set_cover(vivid);
         self.handle_window_resize(&ctx, full);
 
-        let bottom = Rect::from_min_max(pos2(full.left(), full.bottom() - BOTTOM_BAR_H), full.max);
-        let left = Rect::from_min_max(full.min + egui::vec2(GAP, GAP), pos2(full.left() + GAP + LEFT_W, bottom.top() - GAP));
-        let top = Rect::from_min_max(pos2(left.right() + GAP, full.top()), pos2(full.right(), full.top() + TOP_BAR_H + GAP));
-        let right = self.store.right_panel.then(|| {
-            Rect::from_min_max(pos2(full.right() - GAP - RIGHT_W, top.bottom()), pos2(full.right() - GAP, bottom.top() - GAP))
-        });
-        let center_right = right.map_or(full.right() - GAP, |r| r.left() - GAP);
-        let center = Rect::from_min_max(pos2(left.right() + GAP, top.bottom()), pos2(center_right, bottom.top() - GAP));
-
-        self.audio_toggles.clear();
         if self.karaoke {
             self.karaoke_ui(ui, full);
             self.apply(&ctx);
@@ -1955,17 +1919,22 @@ impl eframe::App for SigilApp {
         if blocked {
             ui.disable();
         }
-        self.top_bar(ui, top);
-        self.left_panel(ui, left);
-        self.center(ui, center);
-        if let Some(r) = right {
-            self.right_panel(ui, r);
+        self.title_strip(ui, full);
+        match self.page {
+            Page::NowPlaying => self.player_page(ui, full),
+            Page::Lyrics => self.lyrics_page(ui, full),
+            _ => {
+                self.center(ui, full);
+                let bar = Rect::from_min_max(pos2(full.left() + PAGE_X, full.bottom() - GAP - BAR_H), full.max - egui::vec2(GAP, GAP));
+                // Rows that scroll past the player bar fade out behind it.
+                let under = Rect::from_min_max(pos2(full.left(), bar.top() - 24.0), full.max);
+                crate::art::shade(ui.painter(), under, 0, bg, crate::art::Side::Bottom, 1.0);
+                self.left_panel(ui, Rect::from_min_max(full.min + egui::vec2(GAP, GAP), pos2(full.left() + GAP + RAIL_W, full.bottom() - GAP)));
+                self.bottom_bar(ui, bar);
+            }
         }
-        self.bottom_bar(ui, bottom);
-        if !blocked {
-            self.overlay_ui(&ctx, full);
-        }
-        self.toast_ui(ui, center);
+        self.window_buttons(ui, full);
+        self.toast_ui(ui, full);
         if blocked {
             self.modal_ui(&ctx, full);
         }
