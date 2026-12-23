@@ -1,5 +1,7 @@
 //! Lyrics page, dialogs and toasts.
 
+use std::sync::Arc;
+
 use eframe::egui::{self, Align2, Color32, Id, Rect, RichText, Sense, Ui, UiBuilder, pos2, vec2};
 
 use crate::app::{Action, LyricsState, Modal, SigilApp};
@@ -86,7 +88,7 @@ impl SigilApp {
         theme::text(ui.painter(), pos2(slot(3.0).right() + 14.0, slot(3.0).center().y), Align2::LEFT_CENTER, time, theme::semibold(14.0), SOFT_ON_COLOR);
         self.leave_button(ui, full);
         if self.is_playing() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+            ctx.request_repaint_after(std::time::Duration::from_millis(if self.store.prefs.reduce_motion { 33 } else { 16 }));
         }
     }
 
@@ -143,23 +145,35 @@ impl SigilApp {
         }
         let pos = self.position();
         let cur = lines.iter().rposition(|(t, _)| *t <= pos);
-        let small = |text: &str, color: Color32, size: f32| {
-            let mut job = egui::text::LayoutJob::single_section(if text.is_empty() { "\u{266A}".into() } else { text.to_owned() }, theme::format(theme::semibold(size), color));
+        let small = |text: &str, size: f32| {
+            let mut job = egui::text::LayoutJob::single_section(if text.is_empty() { "\u{266A}".into() } else { text.to_owned() }, theme::format(theme::semibold(size), Color32::WHITE));
             job.wrap.max_width = col.width();
             job.wrap.max_rows = 2;
             ui.painter().layout_job(job)
         };
-        let faded = white(0.62);
-        let before = cur.and_then(|i| i.checked_sub(1)).map(|i| (i, small(&lines[i].1, faded, 24.0)));
-        let next = lines.get(cur.map_or(0, |i| i + 1)).map(|l| (cur.map_or(0, |i| i + 1), small(&l.1, faded, 24.0)));
-        let tr = cur.and_then(|i| self.translated(i)).map(|t| small(t, TEXT, 26.0));
+        let before = cur.and_then(|i| i.checked_sub(1)).map(|i| (i, small(&lines[i].1, 24.0)));
+        let next = lines.get(cur.map_or(0, |i| i + 1)).map(|l| (cur.map_or(0, |i| i + 1), small(&l.1, 24.0)));
+        let tr = cur.and_then(|i| self.translated(i)).map(|t| small(t, 26.0));
 
         let used = before.as_ref().map_or(0.0, |g| g.1.size().y + 12.0) + next.as_ref().map_or(0.0, |g| g.1.size().y + 18.0) + tr.as_ref().map_or(0.0, |g| g.size().y + 14.0);
         let text = cur.map_or("\u{266A}", |i| if lines[i].1.is_empty() { "\u{266A}" } else { lines[i].1.as_str() });
         let words = poster_layout(ui, text, col.width(), (col.height() - used).max(80.0));
-        // A new line rises into place.
-        let age = cur.map_or(1.0, |i| pos - lines[i].0);
-        let show = if self.store.prefs.reduce_motion { 1.0 } else { art::ease(-0.05, 0.3, age) };
+        // A new line comes in word by word while the old one leaves upwards.
+        let still = self.store.prefs.reduce_motion;
+        let now = ui.input(|i| i.time);
+        let sid = Id::unique("poster_move");
+        let line = (self.songs[self.current().unwrap_or(0)].path.clone(), cur);
+        let mut turn = match ui.data(|d| d.get_temp::<Turn>(sid)) {
+            Some(t) if t.line == line => t,
+            before => Turn { line, since: now, seen: now, old: before.filter(|t| now - t.seen < 0.5).and_then(|t| t.shown), shown: None },
+        };
+        let age = if still { 9.0 } else { (now - turn.since) as f32 };
+        if age < 1.0 {
+            ui.ctx().request_repaint();
+        }
+        let show = art::ease(0.1, 0.5, age);
+        let faded = white(0.62 * show);
+        let slide = (1.0 - show) * 14.0;
 
         let mut y = col.top() + ((col.height() - used - words.height) * 0.3).max(0.0);
         let seek = |ui: &mut Ui, actions: &mut Vec<Action>, r: Rect, i: usize| {
@@ -170,46 +184,54 @@ impl SigilApp {
         if let Some((i, g)) = before {
             let r = Rect::from_min_size(pos2(col.left(), y), g.size());
             y = r.bottom() + 12.0;
-            ui.painter().galley(r.min, g, faded);
+            paint_tinted(ui, r.min + vec2(0.0, slide), g, 1.0, |_| faded);
             seek(ui, &mut self.actions, r, i);
         }
-        let top = y + (1.0 - show) * 16.0;
+        let top = y;
         let mode = self.store.prefs.lyrics_mode;
         let letters: usize = words.words.iter().map(|w| w.text.chars().count()).sum();
         let frac = cur.map_or(1.0, |i| sweep(&lines, i, pos, text.split_whitespace().count()));
         let lit = frac * letters as f32;
-        let mut done = 0;
-        for w in &words.words {
-            let mut job = egui::text::LayoutJob::default();
-            let n = w.text.chars().count();
-            // Letters before `full` are sung, those after `none` are not; the rest is the edge.
-            let edge = if mode == 1 { 3.0 } else { 1.0 };
-            let shade = |k: usize| if mode == 0 { 1.0 } else { ((lit * (1.0 + edge / letters.max(1) as f32) - (done + k) as f32) / edge).clamp(0.0, 1.0) };
-            let color = |f: f32| white((0.5 + 0.5 * f) * show);
-            let font = theme::bold(w.size);
-            if shade(0) == shade(n.saturating_sub(1)) {
-                job.append(&w.text, 0.0, theme::format(font, color(shade(0))));
-            } else {
-                let mut buf = [0u8; 4];
-                for (k, ch) in w.text.chars().enumerate() {
-                    job.append(ch.encode_utf8(&mut buf), 0.0, theme::format(font.clone(), color(shade(k))));
-                }
+        let at = |w: &PosterWord, top: f32| pos2(col.left() - 4.0 + w.x, top + w.y);
+        if let Some((old, old_top)) = turn.old.as_ref().filter(|_| age < 0.16) {
+            let gone = art::ease(0.0, 0.16, age);
+            for w in &old.words {
+                let g = theme::line(ui, &w.text, theme::bold(w.size), Color32::WHITE, f32::INFINITY);
+                paint_tinted(ui, at(w, old_top - gone * 34.0), g, 1.0, |_| white(1.0 - gone));
             }
+        }
+        // Letters the edge between sung and not sung is wide.
+        let edge = if mode == 1 { 5.0 } else { 1.5 };
+        let lit = lit * (1.0 + edge / letters.max(1) as f32);
+        let step = (0.3 / words.words.len().max(1) as f32).min(0.055);
+        let mut done = 0.0;
+        for (i, w) in words.words.iter().enumerate() {
+            let n = w.text.chars().count() as f32;
+            let come = 1.0 - (1.0 - ((age - 0.1 - i as f32 * step) / 0.45).clamp(0.0, 1.0)).powi(3);
+            // A word lifts a little as it is sung.
+            let low = if mode == 0 || still { 0.0 } else { 1.0 - art::ease(0.0, 1.0, (lit - done) / (n + edge)) };
+            let g = theme::line(ui, &w.text, theme::bold(w.size), Color32::WHITE, f32::INFINITY);
+            let y = ((1.0 - come) * 0.3 + low * 0.045) * w.size;
+            paint_tinted(ui, at(w, top + y), g, 1.0, |c| {
+                let sung = if mode == 0 { 1.0 } else { ((lit - done - c) / edge).clamp(0.0, 1.0) };
+                white((0.5 + 0.5 * sung) * come)
+            });
             done += n;
-            let g = ui.painter().layout_job(job);
-            ui.painter().galley(pos2(col.left() - 4.0 + w.x, top + w.y), g, TEXT);
         }
         y += words.height;
+        turn.shown = Some((Arc::new(words), top));
+        turn.seen = now;
+        ui.data_mut(|d| d.insert_temp(sid, turn));
         if let Some(g) = tr {
             y += 14.0;
             let h = g.size().y;
-            ui.painter().galley(pos2(col.left(), y), g, TEXT);
+            paint_tinted(ui, pos2(col.left(), y + slide), g, 1.0, |_| white(show));
             y += h;
         }
         if let Some((i, g)) = next {
             y += 18.0;
             let r = Rect::from_min_size(pos2(col.left(), y), g.size());
-            ui.painter().galley(r.min, g, faded);
+            paint_tinted(ui, r.min + vec2(0.0, slide), g, 1.0, |_| faded);
             seek(ui, &mut self.actions, r, i);
         }
     }
@@ -258,55 +280,18 @@ impl SigilApp {
         let mode = self.store.prefs.lyrics_mode;
         let gap = 14.0 * scale;
 
-        // Lay out every line first: long lines wrap, so heights differ.
+        // Lay out every line first: long lines wrap, so heights differ. All are set at the size of
+        // the current line and drawn smaller, so that a line keeps its rows while it grows.
         let mut lines = Vec::with_capacity(lyr.synced.len());
         for (i, (t, text)) in lyr.synced.iter().enumerate() {
-            let active = Some(i) == cur;
-            let past = cur.is_some_and(|c| i < c);
             let text = if text.is_empty() { "\u{266A}" } else { text.as_str() };
-            // The current line grows and brightens smoothly instead of jumping.
-            let act = ctx.animate_bool_with_time(Id::unique(("lyr_act", id, i)), active, self.anim(0.3));
-            let font = theme::bold((28.0 + 4.0 * act) * scale);
-            let mut job = egui::text::LayoutJob::default();
-            if active && mode == 1 {
-                // Words light up across the line's time (LRCLIB only has line timings).
-                let frac = sweep(&lyr.synced, i, pos, text.split_whitespace().count());
-                let words: Vec<&str> = text.split_inclusive(' ').collect();
-                let total: usize = words.iter().map(|w| w.chars().count()).sum::<usize>().max(1);
-                let mut done = 0usize;
-                for w in &words {
-                    let n = w.chars().count();
-                    // Each word fades in while the sweep passes over its letters.
-                    let f = ((frac * total as f32 - done as f32) / n.max(1) as f32).clamp(0.0, 1.0);
-                    let color = white(0.4).lerp_to_gamma(Color32::WHITE, f * f * (3.0 - 2.0 * f));
-                    job.append(w, 0.0, theme::format(font.clone(), color));
-                    done += n;
-                }
-            } else if active && mode == 2 {
-                // Letters fill in one after another, each fading from dim to white.
-                let chars: Vec<char> = text.chars().collect();
-                let frac = sweep(&lyr.synced, i, pos, text.split_whitespace().count());
-                let lit = frac * chars.len() as f32;
-                for (k, ch) in chars.iter().enumerate() {
-                    let f = (lit - k as f32).clamp(0.0, 1.0);
-                    let a = 0.4 + 0.6 * f;
-                    let color = Color32::from_white_alpha((a * 255.0) as u8);
-                    let mut buf = [0u8; 4];
-                    job.append(ch.encode_utf8(&mut buf), 0.0, theme::format(font.clone(), color));
-                }
-            } else {
-                let rest = white(if past { 0.6 } else { 0.38 });
-                let color = rest.lerp_to_gamma(Color32::WHITE, act);
-                job.append(text, 0.0, theme::format(font, color));
-            }
-            job.wrap.max_width = width;
-            let g = ui.painter().layout_job(job);
-            let tr = self.translated(i).map(|tr| {
-                let c = if active { white(0.75) } else { white(0.35) };
-                let mut job = egui::text::LayoutJob::single_section(tr.to_owned(), theme::format(theme::regular(17.0 * scale), c));
+            let set = |text: &str, font: egui::FontId| {
+                let mut job = egui::text::LayoutJob::single_section(text.to_owned(), theme::format(font, Color32::WHITE));
                 job.wrap.max_width = width;
                 ui.painter().layout_job(job)
-            });
+            };
+            let g = set(text, theme::bold(32.0 * scale));
+            let tr = self.translated(i).map(|tr| set(tr, theme::regular(18.0 * scale)));
             let h = g.size().y + tr.as_ref().map_or(0.0, |t| t.size().y + 2.0);
             lines.push((*t, g, tr, h));
         }
@@ -321,7 +306,7 @@ impl SigilApp {
 
         let target = cur.map_or(0.0, |i| tops[i] + lines[i].3 / 2.0);
         let scroll = if self.store.prefs.lyrics_autoscroll {
-            ctx.animate_value_with_time(Id::unique(("lyr_scroll", id)), target, self.anim(0.35))
+            target
         } else {
             // Free scrolling with the wheel instead of following the song.
             let sid = Id::unique(("lyr_manual", id));
@@ -330,18 +315,36 @@ impl SigilApp {
             ui.data_mut(|d| d.insert_temp(sid, v));
             v
         };
+        let follow = self.store.prefs.lyrics_autoscroll && !self.store.prefs.reduce_motion;
+        let places = glide(ui, Id::unique(("lyr_glide", id)), &key, lines.len(), cur.unwrap_or(0), scroll, rect.height(), follow);
         let center_y = rect.top() + rect.height() * 0.38;
         for (i, (t, g, tr, h)) in lines.into_iter().enumerate() {
-            let top = center_y + tops[i] - scroll;
+            // The current line grows and brightens smoothly instead of jumping.
+            let active = Some(i) == cur;
+            let act = art::ease(0.0, 1.0, ctx.animate_bool_with_time(Id::unique(("lyr_act", id, i)), active, self.anim(0.45)));
+            let k = 0.875 + 0.125 * act;
+            let top = center_y + tops[i] - places[i] + h * (1.0 - k) / 2.0;
             if top + h < rect.top() || top > rect.bottom() {
                 continue;
             }
-            let mut r = Rect::from_min_size(pos2(rect.left() + 40.0, top), g.size());
-            p.galley(r.min, g, Color32::WHITE);
+            let mut r = Rect::from_min_size(pos2(rect.left() + 40.0, top), g.size() * k);
+            let rest = if cur.is_some_and(|c| i < c) { 0.6 } else { 0.38 };
+            let ui = &mut ui.new_child(UiBuilder::new().max_rect(rect));
+            ui.set_clip_rect(p.clip_rect());
+            if active && mode != 0 {
+                // Lit up across the line's time (LRCLIB only has line timings), with a soft edge.
+                let text = lyr.synced[i].1.as_str();
+                let letters = text.chars().count() as f32;
+                let edge = if mode == 1 { 5.0 } else { 1.5 };
+                let lit = sweep(&lyr.synced, i, pos, text.split_whitespace().count()) * (letters + edge);
+                paint_tinted(ui, r.min, g, k, |c| white(0.38 + 0.62 * ((lit - c) / edge).clamp(0.0, 1.0)));
+            } else {
+                paint_tinted(ui, r.min, g, k, |_| white(rest + (1.0 - rest) * act));
+            }
             if let Some(tg) = tr {
-                let at = pos2(r.left(), r.bottom() + 2.0);
-                r = r.union(Rect::from_min_size(at, tg.size()));
-                p.galley(at, tg, Color32::WHITE);
+                let at = pos2(r.left(), r.bottom() + 2.0 * k);
+                r = r.union(Rect::from_min_size(at, tg.size() * k));
+                paint_tinted(ui, at, tg, k, |_| white(0.35 + 0.4 * act));
             }
             let resp = ui.interact(r, Id::unique(("lyr", id, i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             if resp.clicked() {
@@ -476,6 +479,68 @@ impl SigilApp {
     }
 }
 
+/// The poster's current line, when it came, and the line it took over from.
+#[derive(Clone)]
+struct Turn {
+    line: (std::path::PathBuf, Option<usize>),
+    since: f64,
+    seen: f64,
+    shown: Option<(Arc<Poster>, f32)>,
+    old: Option<(Arc<Poster>, f32)>,
+}
+
+/// Paints white text scaled by `k`, colored by how many letters stand before each spot. The text is
+/// laid out in one piece, so letters stay where they are while the color moves through them.
+fn paint_tinted(ui: &Ui, at: egui::Pos2, mut g: Arc<egui::Galley>, k: f32, color: impl Fn(f32) -> Color32) {
+    let mut before = 0.0;
+    for row in &mut Arc::make_mut(&mut g).rows {
+        let (n, width) = (row.glyphs.len() as f32, row.size.x.max(1.0));
+        for v in &mut Arc::make_mut(&mut row.row).visuals.mesh.vertices {
+            v.color = color(before + v.pos.x / width * n);
+        }
+        before += n;
+    }
+    let mut shape = egui::epaint::TextShape::new(egui::Pos2::ZERO, g, Color32::WHITE);
+    if k != 1.0 {
+        shape.transform(egui::emath::TSTransform::from_scaling(k));
+    }
+    shape.pos = at;
+    ui.painter().add(shape);
+}
+
+/// Where each line of the list is scrolled to. Every line moves on a spring of its own, and the
+/// lines below the current one follow a little later.
+fn glide(ui: &Ui, id: Id, song: &std::path::Path, count: usize, cur: usize, target: f32, height: f32, moving: bool) -> Vec<f32> {
+    type Springs = (std::path::PathBuf, Vec<(f32, f32)>, f64);
+    let (now, dt) = ui.input(|i| (i.time, i.stable_dt.min(0.05)));
+    let mut at = match ui.data(|d| d.get_temp::<Springs>(id)) {
+        Some((s, at, seen)) if moving && s == song && at.len() == count && now - seen < 0.5 => at,
+        _ => vec![(target, 0.0); count],
+    };
+    let mut busy = false;
+    for (i, (x, v)) in at.iter_mut().enumerate() {
+        let off = *x - target;
+        // Only a step to the next line spreads out: on a long jump, or back, lines would cross.
+        let late = if off < 0.0 && off > -0.5 * height { i.saturating_sub(cur).min(6) as f32 } else { 0.0 };
+        let w = 11.0 - late * 0.8;
+        // Critically damped, solved exactly so that slow frames cannot make it swing.
+        let (c, e) = (*v + w * off, (-w * dt).exp());
+        *x = target + (off + c * dt) * e;
+        *v = (*v - w * c * dt) * e;
+        if (*x - target).abs() < 0.1 && v.abs() < 1.0 {
+            (*x, *v) = (target, 0.0);
+        } else {
+            busy = true;
+        }
+    }
+    let places = at.iter().map(|a| a.0).collect();
+    if busy {
+        ui.ctx().request_repaint();
+    }
+    ui.data_mut(|d| d.insert_temp(id, (song.to_path_buf(), at, now)));
+    places
+}
+
 struct PosterWord {
     text: String,
     size: f32,
@@ -505,9 +570,17 @@ fn poster_layout(ui: &Ui, text: &str, width: f32, height: f32) -> Poster {
         }
     }
     let long = parts.iter().any(|(w, _)| w.chars().count() > 3);
-    let scale = |w: &str| {
+    // Short words are small; the others take turns, so that every line mixes large and small.
+    let mut turns = [1.0, 0.64, 1.0, 0.86].into_iter().cycle();
+    let mut scale = |w: &str| {
         let n = w.trim_matches(|c: char| !c.is_alphanumeric()).chars().count();
-        if long && n <= 3 && w.is_ascii() { 0.58 } else { 1.0 }
+        if w.chars().any(cjk) {
+            1.0
+        } else if long && n <= 3 {
+            0.56
+        } else {
+            turns.next().unwrap_or(1.0)
+        }
     };
     // Widths grow in step with the size, so measuring once is enough.
     let measured: Vec<(f32, f32)> = parts

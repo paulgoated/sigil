@@ -1912,7 +1912,8 @@ impl eframe::App for SigilApp {
         if self.karaoke {
             self.karaoke_ui(ui, full);
             self.apply(&ctx);
-            ctx.request_repaint_after(Duration::from_millis(33));
+            let smooth = self.is_playing() && !self.store.prefs.reduce_motion;
+            ctx.request_repaint_after(Duration::from_millis(if smooth { 16 } else { 33 }));
             return;
         }
         let blocked = self.modal.is_some();
